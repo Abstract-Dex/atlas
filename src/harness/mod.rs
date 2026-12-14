@@ -10,6 +10,7 @@
 mod citations;
 mod knowledge;
 mod orchestrator;
+mod trace;
 mod writer;
 
 pub use citations::{cited, render};
@@ -26,6 +27,7 @@ use crate::{
     monthly_cap,
     pool::Needs,
 };
+use trace::{Open, Trace};
 
 /// The most model calls one tool-using agent run may make.
 const MAX_TURNS: usize = 5;
@@ -43,12 +45,17 @@ async fn route_tools(app: &App, turn: &Turn, role: Role, instruction: &str) -> a
     Ok(app.gateway.model(call).await?)
 }
 
-/// An agent run's outcome: reaching the turn limit ends it normally, keeping what it gathered.
-fn within_limit<T>(outcome: Result<T, PromptError>) -> anyhow::Result<()> {
-    match outcome {
-        Ok(_) | Err(PromptError::MaxTurns { .. }) => Ok(()),
-        Err(error) => Err(error.into()),
-    }
+/// Ends an agent's trace step from its run's outcome. Reaching the turn limit
+/// ends the run normally, keeping what it gathered.
+async fn settle<T>(trace: &Trace, step: Open, outcome: Result<T, PromptError>) -> anyhow::Result<()> {
+    let settled = match outcome {
+        Ok(_) => Ok(None),
+        Err(PromptError::MaxTurns { .. }) => Ok(Some(format!("stopped at the limit of {MAX_TURNS} model calls"))),
+        Err(error) => Err(anyhow::Error::from(error)),
+    };
+    let shown = settled.as_ref().map(Clone::clone).map_err(|error| format!("{error:#}"));
+    trace.end(step, shown).await;
+    settled.map(|_| ())
 }
 
 /// A tool failure the model sees as text.
@@ -70,6 +77,8 @@ pub enum Event {
     Token(String),
     /// The writer starts again: its answer so far is discarded.
     Restart,
+    /// A trace step began or ended.
+    Step(crate::trace::Step),
     /// The answer is complete and stored.
     Done,
     /// The turn stopped; no partial answer is kept.
@@ -104,9 +113,10 @@ pub fn answer(app: App, turn: Turn) -> mpsc::UnboundedReceiver<Event> {
 
 async fn run(app: &App, turn: &Turn, tx: &mpsc::UnboundedSender<Event>) -> anyhow::Result<(writer::Written, Vec<Evidence>)> {
     let gathered = EvidenceSet::default();
-    orchestrator::orchestrate(app, turn, &gathered).await?;
+    let trace = Trace::new(app, turn, tx);
+    orchestrator::orchestrate(app, turn, &gathered, &trace).await?;
     let items = gathered.items();
-    let written = writer::write(app, turn, &items, gathered.searched(), tx).await?;
+    let written = writer::write(app, turn, &items, gathered.searched(), &trace, tx).await?;
     Ok((written, items))
 }
 

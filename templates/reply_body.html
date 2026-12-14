@@ -1,3 +1,4 @@
+{% include "trace.html" %}
 <div class="answer whitespace-pre-wrap [&_a.citation]:font-medium [&_a.citation]:text-amber-800 [&_a.citation]:underline [&_a.citation]:underline-offset-2">{{ answer|safe }}</div>
 {% if let Some(warning) = warning %}
 <p class="mt-2 rounded bg-amber-50 px-3 py-2 text-xs text-amber-800" role="status">{{ warning }}</p>

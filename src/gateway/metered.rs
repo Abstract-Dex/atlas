@@ -153,6 +153,7 @@ impl Metered {
             reason: run.reason.clone(),
             step: run.step.as_str().into(),
             error,
+            run_id: Some(self.decision.id),
         }
     }
 

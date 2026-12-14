@@ -1,0 +1,8 @@
+{% if !trace.is_empty() %}
+<details class="trace mb-2 text-xs">
+  <summary class="cursor-pointer select-none text-slate-500 hover:text-slate-700">Trace · {{ trace.len() }} steps</summary>
+  <ol class="trace-steps mt-1 border-l border-slate-200 pl-2">
+    {% for step in trace %}{% include "trace_step.html" %}{% endfor %}
+  </ol>
+</details>
+{% endif %}

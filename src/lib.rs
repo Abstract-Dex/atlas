@@ -27,6 +27,7 @@ pub mod pool;
 pub mod qdrant;
 pub mod routing;
 pub mod storage;
+pub mod trace;
 pub mod users;
 pub mod web;
 pub mod workspaces;

@@ -10,12 +10,12 @@ use futures::{StreamExt, channel::mpsc};
 use rig_agent::{AgentBuilder, agent::{Agent, MultiTurnStreamItem}};
 use rig_core::streaming::{Item, StreamEvent};
 
-use super::{Event, citations};
+use super::{Event, Trace, citations};
 use crate::{
     app::App,
     conversations::Turn,
     evidence::Evidence,
-    gateway::{Call, Role},
+    gateway::{Call, Role, Routed},
     ledger::Origin,
     pool::Needs,
 };
@@ -44,6 +44,7 @@ pub async fn write(
     turn: &Turn,
     evidence: &[Evidence],
     searched: bool,
+    trace: &Trace,
     tx: &mpsc::UnboundedSender<Event>,
 ) -> anyhow::Result<Written> {
     let call = Call {
@@ -55,8 +56,26 @@ pub async fn write(
         needs: Needs::default(),
     };
     let routed = app.gateway.model(call).await?;
+    let step = trace.agent(None, Role::Writer, &routed).await;
+    let written = cited_answer(routed, &turn.question, evidence, searched, tx).await;
+    let shown = match &written {
+        Ok(written) => Ok(written.warning.clone()),
+        Err(error) => Err(format!("{error:#}")),
+    };
+    trace.end(step, shown).await;
+    written
+}
+
+/// Streams the answer, checks its citations, and retries once if any is invalid.
+async fn cited_answer(
+    routed: Routed,
+    question: &str,
+    evidence: &[Evidence],
+    searched: bool,
+    tx: &mpsc::UnboundedSender<Event>,
+) -> anyhow::Result<Written> {
     let writer = AgentBuilder::new(routed.model).preamble(INSTRUCTION).build();
-    let prompt = compose(&turn.question, evidence, searched);
+    let prompt = compose(question, evidence, searched);
     let answer = stream(&writer, &prompt, tx).await?;
     let invalid = citations::invalid(&answer, evidence);
     if invalid.is_empty() {

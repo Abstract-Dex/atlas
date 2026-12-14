@@ -1,0 +1,125 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id, s.depth, s.kind, s.name, s.outcome, s.status,\n                  -- After a fallback, the run's latest reason explains its latest model.\n                  COALESCE((SELECT l.reason FROM ledger_entries l\n                            WHERE l.run_id = s.id AND l.workspace_id = s.workspace_id AND l.purpose <> 'routing'\n                            ORDER BY l.created_at DESC LIMIT 1), s.detail) AS \"detail!\",\n                  COALESCE((SELECT l.model FROM ledger_entries l\n                            WHERE l.run_id = s.id AND l.workspace_id = s.workspace_id AND l.purpose <> 'routing'\n                            ORDER BY l.created_at DESC LIMIT 1), s.model) AS model,\n                  (SELECT COALESCE(SUM(l.prompt_tokens + l.completion_tokens), 0) FROM ledger_entries l\n                   WHERE l.run_id = s.id AND l.workspace_id = s.workspace_id)::bigint AS \"tokens!\",\n                  (SELECT COALESCE(SUM(l.cost), 0) FROM ledger_entries l\n                   WHERE l.run_id = s.id AND l.workspace_id = s.workspace_id) AS \"cost!\",\n                  (EXTRACT(EPOCH FROM s.finished_at - s.started_at) * 1000)::bigint AS millis\n           FROM trace_steps s\n           WHERE s.workspace_id = $1 AND s.turn_id = $2 AND ($3::uuid IS NULL OR s.id = $3)\n           ORDER BY s.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "trace_steps",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "depth",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "trace_steps",
+            "name": "depth"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace_steps",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace_steps",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "outcome",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace_steps",
+            "name": "outcome"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace_steps",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "detail!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "model",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "tokens!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "cost!",
+        "type_info": "Numeric",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "millis",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "befe7d7540a9ccb359d64fc7a4224bef7278e4901d78227d26e03f60bf80b73f"
+}

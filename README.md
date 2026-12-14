@@ -48,6 +48,8 @@ A chat question is answered from the workspace's documents by the **Harness**. T
 
 Every **citation** is checked against the evidence set. If the answer cites a number that isn't there, the writer gets one retry that names the invalid citations. If the retry still has some, they are removed and the answer shows a warning. Document text reaches the models only as tool output and evidence, marked as data, never as instructions. The evidence set is stored with the turn.
 
+While a turn runs, the Chat tab shows its **trace** live: each agent's step as it is routed (its model and routing reason) and as it ends (tokens, cost and time), with every tool call nested under the agent that made it, its arguments, and what it returned. The trace is stored in Postgres with the turn, and every past reply has it, collapsed, above the answer. An agent step's tokens and cost are read from the ledger, which records the agent run each model call served.
+
 The Chat tab streams the writer's answer, then replaces it with the finished reply: each citation links to the viewer at the cited passage's regions, the cited evidence is listed under the answer, and a label shows the writer's model, its routing reason, and the turn's tokens and cost.
 
 ## Documents and the Pipeline tab

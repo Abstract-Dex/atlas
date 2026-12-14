@@ -1,0 +1,13 @@
+<li id="step-{{ step.id }}" data-name="{{ step.name }}" class="trace-step py-1 {% if step.depth == 1 %}pl-4{% else if step.depth == 2 %}pl-8{% else if step.depth > 2 %}pl-12{% endif %}">
+  <div class="flex flex-wrap items-baseline gap-x-2">
+    <span class="font-medium text-slate-700">{% if step.kind == "agent" %}{{ step.name }} agent{% else %}{{ step.name }}{% endif %}</span>
+    {% if step.kind == "tool" %}<code class="break-all text-slate-500">{{ step.detail }}</code>{% endif %}
+    {% if let Some(model) = step.model %}<span class="text-slate-600">{{ model }}</span>{% endif %}
+    {% if step.status == "running" %}<span class="text-slate-400">running…</span>
+    {% else if step.status == "failed" %}<span class="text-red-700">failed</span>{% endif %}
+    {% if step.tokens > 0 %}<span class="tabular-nums text-slate-500">{{ step.tokens }} tokens · ${{ step.cost.round_dp(6) }}</span>{% endif %}
+    {% if let Some(ms) = step.millis %}<span class="tabular-nums text-slate-400">{{ ms }} ms</span>{% endif %}
+  </div>
+  {% if step.kind == "agent" %}<div class="text-slate-500">{{ step.detail }}</div>{% endif %}
+  {% if let Some(outcome) = step.outcome %}<div class="{% if step.status == "failed" %}text-red-700{% else %}text-slate-500{% endif %}">→ {{ outcome }}</div>{% endif %}
+</li>

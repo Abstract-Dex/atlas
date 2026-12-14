@@ -28,6 +28,7 @@ use crate::{
     evidence::{self, Evidence},
     harness,
     ledger::{self, TurnLabel},
+    trace::{self, Step},
 };
 
 pub fn routes() -> Router<App> {
@@ -50,24 +51,40 @@ struct ChatPage {
     shell: InWorkspace,
     conversations: Vec<Conversation>,
     current: Option<Conversation>,
-    /// Each message, with its rendered reply when it is a finished turn.
-    messages: Vec<(Message, Option<ReplyBody>)>,
+    /// Each message, with its rendered reply (or a failed turn's trace) when it has ended.
+    messages: Vec<(Message, Option<String>)>,
 }
 
-/// A finished reply: the answer with citation links, the evidence it cites, any warning, and its label.
+/// A finished reply: its trace, the answer with citation links, the evidence it cites, any warning, and its label.
 #[derive(Template)]
 #[template(path = "reply_body.html")]
 struct ReplyBody {
+    trace: Vec<Step>,
     answer: String,
     cited: Vec<Evidence>,
     warning: Option<String>,
     label: Option<TurnLabel>,
 }
 
+/// A failed turn's trace.
+#[derive(Template)]
+#[template(path = "trace.html")]
+struct TraceList {
+    trace: Vec<Step>,
+}
+
+/// One trace step, sent live as it begins and again as it ends.
+#[derive(Template)]
+#[template(path = "trace_step.html")]
+struct StepFragment<'a> {
+    step: &'a Step,
+}
+
 impl ReplyBody {
     async fn load(app: &App, workspace_id: Uuid, message: &Message) -> anyhow::Result<Self> {
         let evidence = evidence::load(&app.db, workspace_id, message.id).await?;
         Ok(Self {
+            trace: trace::load(&app.db, workspace_id, message.id).await?,
             cited: harness::cited(&message.content, &evidence),
             answer: harness::render(&message.content, &evidence),
             warning: message.warning.clone(),
@@ -103,7 +120,8 @@ async fn show(State(app): State<App>, shell: InWorkspace, Path(id): Path<Uuid>) 
     let mut messages = Vec::new();
     for message in conversations::messages(&app.db, id).await? {
         let reply = match message.status.as_str() {
-            "done" if message.role == "assistant" => Some(ReplyBody::load(&app, shell.workspace.id, &message).await?),
+            "done" if message.role == "assistant" => Some(ReplyBody::load(&app, shell.workspace.id, &message).await?.render()?),
+            "failed" => Some(TraceList { trace: trace::load(&app.db, shell.workspace.id, message.id).await? }.render()?),
             _ => None,
         };
         messages.push((message, reply));
@@ -161,6 +179,10 @@ async fn sse_event(app: &App, owner: Owner, turn_id: Uuid, event: harness::Event
     match event {
         harness::Event::Token(text) => Event::default().event("token").data(text),
         harness::Event::Restart => Event::default().event("restart").data(""),
+        harness::Event::Step(step) => {
+            let html = StepFragment { step: &step }.render().unwrap_or_default();
+            Event::default().event("step").data(serde_json::json!({ "id": step.id, "html": html }).to_string())
+        }
         harness::Event::Done => {
             let html = match conversations::turn(&app.db, owner, turn_id).await {
                 Ok(Some(message)) => match ReplyBody::load(app, owner.workspace_id, &message).await {

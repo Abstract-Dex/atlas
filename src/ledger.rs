@@ -54,6 +54,8 @@ pub struct Entry {
     pub step: String,
     /// Why the attempt failed, if it did.
     pub error: Option<String>,
+    /// The agent run it served: the id of the run's routing decision.
+    pub run_id: Option<Uuid>,
 }
 
 /// Records one model call.
@@ -61,8 +63,8 @@ pub async fn record(db: &PgPool, entry: &Entry) -> Result<()> {
     sqlx::query!(
         "INSERT INTO ledger_entries
              (id, workspace_id, model, prompt_tokens, completion_tokens, cost, purpose, origin_id,
-              task_type, agent_role, tier, reason, step, error)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+              task_type, agent_role, tier, reason, step, error, run_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
         entry.id,
         entry.workspace_id,
         entry.model,
@@ -76,7 +78,8 @@ pub async fn record(db: &PgPool, entry: &Entry) -> Result<()> {
         entry.tier,
         entry.reason,
         entry.step,
-        entry.error
+        entry.error,
+        entry.run_id
     )
     .execute(db)
     .await?;

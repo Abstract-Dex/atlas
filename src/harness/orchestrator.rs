@@ -11,10 +11,10 @@
 use std::sync::{Arc, Mutex};
 
 use rig_agent::{AgentBuilder, tool::{Tool, ToolContext}};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{MAX_TURNS, ToolFailed, knowledge, route_tools, within_limit};
+use super::{MAX_TURNS, Open, ToolFailed, Trace, knowledge, route_tools, settle};
 use crate::{app::App, conversations::Turn, evidence::EvidenceSet, gateway::Role};
 
 const INSTRUCTION: &str = "You are the orchestrator for Atlas, a document assistant. You plan how to answer the \
@@ -24,19 +24,32 @@ For greetings, thanks and other small talk, call no tool. When the evidence is g
 with one short line.";
 
 /// Plans the turn and runs the sub-agents it delegates to, which add to `evidence`.
-pub async fn orchestrate(app: &App, turn: &Turn, evidence: &EvidenceSet) -> anyhow::Result<()> {
+pub async fn orchestrate(app: &App, turn: &Turn, evidence: &EvidenceSet, trace: &Trace) -> anyhow::Result<()> {
     let routed = route_tools(app, turn, Role::Orchestrator, INSTRUCTION).await?;
+    let step = trace.agent(None, Role::Orchestrator, &routed).await;
     let failure = Arc::new(Mutex::new(None));
-    let delegate = AskKnowledgeAgent { app: app.clone(), turn: turn.clone(), evidence: evidence.clone(), failure: failure.clone() };
-    let agent = AgentBuilder::new(routed.model).preamble(INSTRUCTION).tool(delegate).build();
-    let outcome = within_limit(agent.prompt(turn.question.as_str()).max_turns(MAX_TURNS).await);
-    if let Some(error) = failure.lock().unwrap().take() {
+    let delegate = AskKnowledgeAgent {
+        app: app.clone(),
+        turn: turn.clone(),
+        evidence: evidence.clone(),
+        trace: trace.clone(),
+        orchestrator: step,
+        failure: failure.clone(),
+    };
+    let agent = AgentBuilder::new(routed.model)
+        .preamble(INSTRUCTION)
+        .tool(trace.wrap(delegate, step))
+        .build();
+    let outcome = agent.prompt(turn.question.as_str()).max_turns(MAX_TURNS).await;
+    let failed = failure.lock().unwrap().take();
+    if let Some(error) = failed {
+        trace.end(step, Err(format!("{error:#}"))).await;
         return Err(error);
     }
-    outcome
+    settle(trace, step, outcome).await
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct Delegation {
     request: String,
 }
@@ -46,6 +59,9 @@ struct AskKnowledgeAgent {
     app: App,
     turn: Turn,
     evidence: EvidenceSet,
+    trace: Trace,
+    /// The orchestrator's step, under which the knowledge agent's run is traced.
+    orchestrator: Open,
     /// The first sub-agent failure, which fails the turn.
     failure: Arc<Mutex<Option<anyhow::Error>>>,
 }
@@ -68,7 +84,8 @@ impl Tool for AskKnowledgeAgent {
 
     async fn call(&self, _: &mut ToolContext, args: Delegation) -> Result<String, ToolFailed> {
         let before = self.evidence.items().len();
-        if let Err(error) = knowledge::gather(&self.app, &self.turn, &args.request, &self.evidence).await {
+        let gathered = knowledge::gather(&self.app, &self.turn, &args.request, &self.evidence, &self.trace, self.orchestrator).await;
+        if let Err(error) = gathered {
             let shown = ToolFailed(format!("The knowledge agent failed: {error:#}"));
             self.failure.lock().unwrap().get_or_insert(error);
             return Err(shown);

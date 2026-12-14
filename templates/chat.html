@@ -20,8 +20,13 @@
       {% else %}
       <li class="reply max-w-[90%] rounded-lg bg-white px-4 py-3 shadow">
         {% if message.status == "pending" || message.status == "running" %}
+        <details class="trace mb-2 text-xs" open>
+          <summary class="cursor-pointer select-none text-slate-500 hover:text-slate-700">Trace</summary>
+          <ol class="trace-steps mt-1 border-l border-slate-200 pl-2"></ol>
+        </details>
         <div class="answer whitespace-pre-wrap" data-stream="/chat/turns/{{ message.id }}/stream"></div>
         {% else if message.status == "failed" %}
+        {% if let Some(reply) = reply %}{{ reply|safe }}{% endif %}
         <p class="text-sm text-red-700" role="alert">{{ message.error.as_deref().unwrap_or("This turn failed.") }}</p>
         {% else if let Some(reply) = reply %}
         {{ reply|safe }}
@@ -45,6 +50,13 @@
     const source = new EventSource(answer.dataset.stream);
     source.addEventListener("token", (e) => { answer.textContent += e.data; });
     source.addEventListener("restart", () => { answer.textContent = ""; });
+    // Each trace step arrives as it begins, then again as it ends: replace it in place, or add it in order.
+    source.addEventListener("step", (e) => {
+      const { id, html } = JSON.parse(e.data);
+      const existing = document.getElementById("step-" + id);
+      if (existing) existing.outerHTML = html;
+      else answer.closest(".reply").querySelector(".trace-steps").insertAdjacentHTML("beforeend", html);
+    });
     // The finished reply replaces the streamed text: citations become links to the viewer.
     source.addEventListener("done", (e) => {
       if (e.data) answer.closest(".reply").innerHTML = e.data;

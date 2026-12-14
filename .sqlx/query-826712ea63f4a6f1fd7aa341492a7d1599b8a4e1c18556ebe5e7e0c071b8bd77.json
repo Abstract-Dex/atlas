@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE trace_steps SET status = $3, outcome = $4, finished_at = now() WHERE id = $1 AND workspace_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "826712ea63f4a6f1fd7aa341492a7d1599b8a4e1c18556ebe5e7e0c071b8bd77"
+}

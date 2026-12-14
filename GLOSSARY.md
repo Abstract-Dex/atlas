@@ -81,3 +81,15 @@ _Avoid_: Log, usage row, event
 **Harness**:
 The one engine that turns a question into a cited answer by running an orchestrator and its sub-agents; both the console chat and the API use it.
 _Avoid_: Chat engine, pipeline, Ask API
+
+**Trace**:
+The nested record of a turn's steps, each agent run and tool call with its routing reason, model, tokens and cost; shown live while the answer is built and kept under the reply.
+_Avoid_: Log, timeline, activity
+
+**Agent run**:
+One run of one agent (orchestrator, knowledge agent or writer) within a turn, with its own routing decision; the ledger records which agent run each model call served.
+_Avoid_: Invocation, session
+
+**Step**:
+One agent run or one tool call in a trace.
+_Avoid_: Event, span
