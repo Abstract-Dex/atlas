@@ -5,10 +5,8 @@
 name: atlas
 
 x-atlas: &atlas
+  # Built from this repository; with no image name, Compose never tries to pull one.
   build: .
-  image: atlas:latest
-  # Built from this repository, never pulled: there is no atlas image in a registry.
-  pull_policy: build
   restart: unless-stopped
   volumes:
     - secrets:/secrets:ro
@@ -17,8 +15,6 @@ services:
   # Writes every secret into the secrets volume on first run and keeps them afterwards.
   init:
     build: .
-    image: atlas:latest
-    pull_policy: build
     command: init
     volumes:
       - secrets:/secrets
