@@ -257,6 +257,7 @@ impl Gateway {
             step: "routed".into(),
             error: None,
             run_id: Some(routed),
+            difficulty: None,
         };
         ledger::record(&self.db, &entry).await?;
         Ok(answer)

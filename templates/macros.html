@@ -19,3 +19,30 @@
   <button class="rounded border border-slate-300 px-2 py-1 text-sm text-slate-700 hover:bg-slate-50">Ask about this document</button>
 </form>
 {% endmacro %}
+
+{% macro period(days, periods) %}
+<nav class="flex gap-2 text-sm" aria-label="Period">
+  {% for p in periods %}
+  <a href="?days={{ p }}" class="rounded border px-3 py-1 {% if *p == days %}border-slate-900 bg-slate-900 text-white{% else %}border-slate-300{% endif %}">{{ p }} days</a>
+  {% endfor %}
+</nav>
+{% endmacro %}
+
+{% macro totals(rows, kind, title, chart) %}
+<section class="rounded-lg bg-white p-6 shadow">
+  <h2 class="font-medium">{{ title }}</h2>
+  <table class="mt-3 w-full text-sm" data-chart="{{ chart }}" data-columns="3">
+    <thead class="text-left text-slate-500"><tr><th>{{ title }}</th><th>Calls</th><th>Tokens</th><th>Cost (USD)</th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr data-{{ kind }}="{{ row.name }}" class="border-t border-slate-100">
+        <td class="py-1">{{ row.name }}</td><td class="tabular-nums">{{ row.calls }}</td><td class="tabular-nums">{{ row.tokens }}</td>
+        <td class="tabular-nums" data-value="{{ row.cost.round_dp(6) }}">${{ row.cost.round_dp(4) }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4" class="py-1 text-slate-500">No calls in this period.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endmacro %}

@@ -94,6 +94,18 @@ Each search hit opens the **viewer** (`/documents/{id}/view?passage=…`), which
 
 `GET /v1/search?q=…&limit=…` runs the same search for the current workspace and returns JSON: `{"query", "documents": [{"document_id", "filename", "passages": [{"id", "page", "regions", "text", "highlight"}]}]}`. `highlight` is the passage text cropped around the matches, HTML-escaped, with matched words in `<mark>`. Every search is filtered by workspace.
 
+## The Usage and Routing tabs
+
+Both tabs read the current workspace's ledger over the last 7, 30 or 90 days, and Chart.js (vendored, so no CDN is needed) draws what the tables show. **Usage** gives the calls, tokens and cost for the period, broken down by origin (chat, ingestion or routing), agent role and model, and day by day. It also shows month-to-date spend against the monthly cap. **Routing** shows:
+
+- the top pool models by requests and by cost;
+- how routed runs spread over task types and difficulty;
+- how many were routed by rules because Jev was unavailable;
+- fallbacks to another pool model, and escalations with their reasons;
+- calls the monthly cap refused, and requests no pool model could serve.
+
+Refused calls have no ledger entry, so the Decision Gateway records them beside the ledger.
+
 ## Development
 
 Every service location can be overridden with an `ATLAS_*` variable, so `cargo run -- serve` and the tests can use services that are already running:

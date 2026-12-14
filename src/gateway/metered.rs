@@ -154,6 +154,7 @@ impl Metered {
             step: run.step.as_str().into(),
             error,
             run_id: Some(self.decision.id),
+            difficulty: Some(self.decision.difficulty),
         }
     }
 

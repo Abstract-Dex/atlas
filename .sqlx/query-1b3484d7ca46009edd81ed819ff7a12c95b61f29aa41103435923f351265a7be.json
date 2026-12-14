@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT task_type AS \"task_type!\", count(DISTINCT run_id) AS \"decisions!\" FROM ledger_entries\n           WHERE workspace_id = $1 AND created_at >= $2 AND purpose <> 'routing' AND step = 'routed' AND task_type IS NOT NULL\n           GROUP BY 1 ORDER BY 2 DESC, 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "task_type!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ledger_entries",
+            "name": "task_type"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "decisions!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      true,
+      null
+    ]
+  },
+  "hash": "1b3484d7ca46009edd81ed819ff7a12c95b61f29aa41103435923f351265a7be"
+}

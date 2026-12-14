@@ -26,6 +26,7 @@ mod search;
 mod stub;
 mod support;
 mod trace;
+mod usage;
 mod viewer;
 mod web;
 mod workspaces;

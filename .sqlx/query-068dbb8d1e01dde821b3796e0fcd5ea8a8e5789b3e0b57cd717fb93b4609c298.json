@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT to_char(difficulty, 'FM0.00') AS \"level!\", count(DISTINCT run_id) AS \"decisions!\" FROM ledger_entries\n           WHERE workspace_id = $1 AND created_at >= $2 AND purpose <> 'routing' AND step = 'routed' AND difficulty IS NOT NULL\n           GROUP BY 1 ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "level!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "decisions!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "068dbb8d1e01dde821b3796e0fcd5ea8a8e5789b3e0b57cd717fb93b4609c298"
+}

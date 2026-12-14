@@ -1,0 +1,38 @@
+{% extends "layout.html" %}
+{% import "macros.html" as m %}
+{% block title %}Usage · {{ shell.workspace.name }} · Atlas{% endblock %}
+{% block main %}
+<div class="flex items-center justify-between">
+  <h1 class="text-xl font-semibold">Usage</h1>
+  {% call m::period(days, periods) %}{% endcall %}
+</div>
+<p class="mt-2 text-sm text-slate-600">Every model call this workspace made in the last {{ days }} days, from the ledger.</p>
+
+<dl class="mt-6 grid grid-cols-3 gap-4 text-sm">
+  <div class="rounded-lg bg-white p-4 shadow"><dt class="text-slate-500">Calls</dt><dd class="text-2xl tabular-nums" data-total="calls">{{ usage.total.calls }}</dd></div>
+  <div class="rounded-lg bg-white p-4 shadow"><dt class="text-slate-500">Tokens</dt><dd class="text-2xl tabular-nums" data-total="tokens">{{ usage.total.tokens }}</dd></div>
+  <div class="rounded-lg bg-white p-4 shadow"><dt class="text-slate-500">Cost</dt><dd class="text-2xl tabular-nums" data-total="cost">${{ usage.total.cost.round_dp(4) }}</dd></div>
+</dl>
+<p class="mt-4 text-sm text-slate-600" data-month>
+  Month to date (UTC): ${{ shell.spend.month_to_date.round_dp(4) }}{% if let Some(cap) = shell.spend.cap %} of the ${{ cap.normalize() }} cap{% if let Some(share) = shell.spend.warning() %} ({{ share }}%){% endif %}{% else %}, with no monthly cap{% endif %}.
+</p>
+
+<section class="mt-6 rounded-lg bg-white p-6 shadow">
+  <div class="flex flex-wrap items-center gap-3">
+    <h2 class="font-medium">Over time</h2>
+    <label class="ml-auto text-sm">Show <select id="series-measure" class="rounded border border-slate-300 px-2 py-1"><option value="cost">Cost (USD)</option><option value="tokens">Tokens</option></select></label>
+    <label class="text-sm">by <select id="series-by" class="rounded border border-slate-300 px-2 py-1"><option value="origin">Origin</option><option value="model">Model</option><option value="role">Agent role</option></select></label>
+  </div>
+  <div class="mt-3 h-64"><canvas id="series" data-series="{{ series }}" aria-label="Usage per day"></canvas></div>
+</section>
+
+<div class="mt-6 grid gap-6 md:grid-cols-2">
+  {% call m::totals(usage.by_origin, "origin", "Origin", "doughnut") %}{% endcall %}
+  {% call m::totals(usage.by_role, "role", "Agent role", "bar") %}{% endcall %}
+</div>
+<div class="mt-6">
+  {% call m::totals(usage.by_model, "model", "Model", "bar") %}{% endcall %}
+</div>
+<script src="/assets/vendor/chartjs/chart.umd.min.js"></script>
+<script src="/assets/charts.js"></script>
+{% endblock %}

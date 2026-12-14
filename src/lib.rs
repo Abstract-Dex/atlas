@@ -26,6 +26,7 @@ pub mod meili;
 pub mod monthly_cap;
 pub mod openrouter;
 pub mod pool;
+pub mod usage;
 pub mod qdrant;
 pub mod routing;
 pub mod storage;

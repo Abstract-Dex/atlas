@@ -8,6 +8,7 @@ mod auth;
 mod chat;
 mod documents;
 mod knowledge;
+mod usage;
 mod viewer;
 mod workspaces;
 
@@ -35,6 +36,7 @@ pub fn router(app: App) -> Router {
         .merge(chat::routes())
         .merge(documents::routes())
         .merge(knowledge::routes())
+        .merge(usage::routes())
         .merge(viewer::routes())
         .nest_service("/assets", ServeDir::new(&app.config.assets_dir))
         .layer(TraceLayer::new_for_http())
