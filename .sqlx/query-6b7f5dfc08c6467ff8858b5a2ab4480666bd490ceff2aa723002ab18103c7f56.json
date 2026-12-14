@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, workspace_id, filename, size_bytes, storage_key, stage, timings, error, page_count, passage_count, created_at FROM documents WHERE id = $1",
+  "query": "SELECT id, workspace_id, filename, size_bytes, storage_key, stage, timings, error, page_count, passage_count, tags, created_at FROM documents WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -115,6 +115,17 @@
       },
       {
         "ordinal": 10,
+        "name": "tags",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "documents",
+            "name": "tags"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -141,8 +152,9 @@
       true,
       true,
       true,
+      false,
       false
     ]
   },
-  "hash": "4c95315d03ef852bff1c7d28138363ad501f1565384d0d41d80e3d6244cac126"
+  "hash": "6b7f5dfc08c6467ff8858b5a2ab4480666bd490ceff2aa723002ab18103c7f56"
 }

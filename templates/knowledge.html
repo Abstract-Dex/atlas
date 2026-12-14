@@ -1,0 +1,37 @@
+{% extends "layout.html" %}
+{% block title %}Knowledge · {{ shell.workspace.name }} · Atlas{% endblock %}
+{% block main %}
+<h1 class="text-xl font-semibold">Knowledge</h1>
+<form id="knowledge-search" method="get" action="/knowledge" class="mt-6" role="search">
+  <label for="q" class="sr-only">Search documents</label>
+  <input id="q" name="q" type="search" value="{{ query }}" autocomplete="off" autofocus placeholder="Search your documents…"
+         class="w-full rounded border border-slate-300 bg-white px-3 py-2">
+</form>
+<section id="knowledge-results" class="mt-4">
+  {{ results|safe }}
+</section>
+<script>
+  // Results follow the search box and filters as the user types; the newest request wins.
+  const form = document.getElementById("knowledge-search");
+  const results = document.getElementById("knowledge-results");
+  let timer, latest = 0;
+  document.addEventListener("input", (event) => {
+    if (event.target.form !== form) return;
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const params = new URLSearchParams(new FormData(form));
+      const request = ++latest;
+      try {
+        const response = await fetch("/knowledge/results?" + params);
+        const html = await response.text();
+        if (response.ok && request === latest) {
+          results.innerHTML = html;
+          history.replaceState(null, "", "/knowledge?" + params);
+        }
+      } catch {
+        // Offline or the server restarted: keep the last results.
+      }
+    }, 150);
+  });
+</script>
+{% endblock %}

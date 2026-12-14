@@ -16,6 +16,7 @@ mod pipeline;
 mod pool;
 mod retrieval;
 mod routing;
+mod search;
 mod stub;
 mod support;
 mod workspaces;

@@ -52,9 +52,17 @@ The worker converts the PDF with docling.rs into pages, text items and figures, 
 
 The worker then embeds each passage locally with multilingual-e5-small (its headings, then its text) and indexes it in Qdrant. Each point carries the dense vector, the text for Qdrant's own BM25, the workspace and document ids and the regions. The Harness's knowledge retrieval runs dense and BM25 search in one Qdrant query, fuses them with RRF and filters by workspace. A paraphrase finds its passage through the dense vector, and an exact rare term such as a part number finds it through BM25.
 
+Each passage is also indexed in Meilisearch with the same dense vector, given as a user-provided vector, for people's search. Meilisearch keeps a second, small index of documents (filename, status, tags, upload date) for browsing and facets.
+
 The Pipeline tab refreshes every two seconds. It shows each document's stage (uploaded, converting, chunking, embedding, indexing, indexed), the time spent in each stage, page and passage counts, the queue depth and any error. A job gets three attempts with backoff (`ATLAS_JOB_BACKOFF_SECS`, 10 s by default, doubled per attempt). After that it is marked failed and offers **Retry**.
 
 docling's models (layout, OCR, TableFormer) and multilingual-e5-small are baked into the image by `scripts/fetch-models.sh`, which pins every file by its SHA-256. At run time nothing is fetched from a model hub. All docling crates are pinned to one exact version.
+
+## The Knowledge tab and `/v1/search`
+
+The **Knowledge** tab lists the workspace's documents, filtered by status (processing, indexed, failed), tag and upload date, with a count beside each status and tag. Tags are typed beside each document, separated by commas, and saved with `POST /documents/{id}/tags`. Typing in the search box shows matching passages as you type, grouped by document, with the matched words highlighted. Search is Meilisearch's hybrid search: keywords with typo tolerance, mixed evenly with the meaning of the query, embedded locally with multilingual-e5-small. So a search for "cars" also finds passages about vehicles.
+
+`GET /v1/search?q=…&limit=…` runs the same search for the current workspace and returns JSON: `{"query", "documents": [{"document_id", "filename", "passages": [{"id", "page", "regions", "text", "highlight"}]}]}`. `highlight` is the passage text cropped around the matches, HTML-escaped, with matched words in `<mark>`. Every search is filtered by workspace.
 
 ## Development
 

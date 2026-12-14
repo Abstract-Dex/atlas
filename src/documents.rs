@@ -124,10 +124,20 @@ pub struct Document {
     pub error: Option<String>,
     pub page_count: Option<i32>,
     pub passage_count: Option<i32>,
+    pub tags: Vec<String>,
     pub created_at: DateTime<Utc>,
 }
 
 impl Document {
+    /// processing, indexed or failed: the stage as the Knowledge tab filters it.
+    pub fn status(&self) -> &'static str {
+        match self.stage.as_str() {
+            "indexed" => "indexed",
+            "failed" => "failed",
+            _ => "processing",
+        }
+    }
+
     /// Milliseconds spent in each finished stage, in pipeline order.
     pub fn durations(&self) -> Vec<(String, i64)> {
         let order = ["uploaded", "converting", "chunking", "embedding", "indexing"];
@@ -145,21 +155,21 @@ impl Document {
 
 /// One document of a workspace.
 pub async fn get(db: &PgPool, workspace_id: Uuid, id: Uuid) -> Result<Option<Document>> {
-    Ok(sqlx::query_as!(Document, "SELECT id, workspace_id, filename, size_bytes, storage_key, stage, timings, error, page_count, passage_count, created_at FROM documents WHERE id = $1 AND workspace_id = $2", id, workspace_id)
+    Ok(sqlx::query_as!(Document, "SELECT id, workspace_id, filename, size_bytes, storage_key, stage, timings, error, page_count, passage_count, tags, created_at FROM documents WHERE id = $1 AND workspace_id = $2", id, workspace_id)
         .fetch_optional(db)
         .await?)
 }
 
 /// A workspace's documents, newest first.
 pub async fn list(db: &PgPool, workspace_id: Uuid) -> Result<Vec<Document>> {
-    Ok(sqlx::query_as!(Document, "SELECT id, workspace_id, filename, size_bytes, storage_key, stage, timings, error, page_count, passage_count, created_at FROM documents WHERE workspace_id = $1 ORDER BY created_at DESC", workspace_id)
+    Ok(sqlx::query_as!(Document, "SELECT id, workspace_id, filename, size_bytes, storage_key, stage, timings, error, page_count, passage_count, tags, created_at FROM documents WHERE workspace_id = $1 ORDER BY created_at DESC", workspace_id)
         .fetch_all(db)
         .await?)
 }
 
 /// A document by id alone, for the worker.
 pub async fn for_job(db: &PgPool, id: Uuid) -> Result<Document> {
-    Ok(sqlx::query_as!(Document, "SELECT id, workspace_id, filename, size_bytes, storage_key, stage, timings, error, page_count, passage_count, created_at FROM documents WHERE id = $1", id)
+    Ok(sqlx::query_as!(Document, "SELECT id, workspace_id, filename, size_bytes, storage_key, stage, timings, error, page_count, passage_count, tags, created_at FROM documents WHERE id = $1", id)
         .fetch_one(db)
         .await?)
 }
@@ -181,8 +191,17 @@ pub async fn set_stage(db: &PgPool, id: Uuid, stage: Stage, error: Option<&str>)
     Ok(())
 }
 
-/// Queues a failed document again.
-pub async fn retry(db: &PgPool, workspace_id: Uuid, id: Uuid) -> Result<()> {
+/// Replaces a document's tags: trimmed, without blanks or repeats.
+pub async fn set_tags(db: &PgPool, workspace_id: Uuid, id: Uuid, tags: &[String]) -> Result<()> {
+    let mut clean: Vec<String> = tags.iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
+    clean.sort();
+    clean.dedup();
+    sqlx::query!("UPDATE documents SET tags = $3 WHERE id = $1 AND workspace_id = $2", id, workspace_id, &clean).execute(db).await?;
+    Ok(())
+}
+
+/// Queues a failed document again; false if it was not failed.
+pub async fn retry(db: &PgPool, workspace_id: Uuid, id: Uuid) -> Result<bool> {
     let updated = sqlx::query!(
         "UPDATE documents SET stage = 'uploaded', stage_started_at = now(), timings = '{}', error = NULL
          WHERE id = $1 AND workspace_id = $2 AND stage = 'failed'",
@@ -194,7 +213,7 @@ pub async fn retry(db: &PgPool, workspace_id: Uuid, id: Uuid) -> Result<()> {
     if updated.rows_affected() == 1 {
         jobs::retry(db, id).await?;
     }
-    Ok(())
+    Ok(updated.rows_affected() == 1)
 }
 
 /// Replaces a document's pages, passages and figures with a conversion's; figure crops go to storage.

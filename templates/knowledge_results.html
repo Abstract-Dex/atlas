@@ -1,0 +1,70 @@
+<div class="flex flex-wrap gap-3 text-sm">
+  <label>Status
+    <select name="status" form="knowledge-search" class="ml-1 rounded border border-slate-300 px-2 py-1">
+      <option value="">Any</option>
+      {% for (status, count) in facets.statuses %}
+      <option value="{{ status }}" {% if status.as_str() == params.status.as_str() %}selected{% endif %}>{{ status }} ({{ count }})</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Tag
+    <select name="tag" form="knowledge-search" class="ml-1 rounded border border-slate-300 px-2 py-1">
+      <option value="">Any</option>
+      {% for (tag, count) in facets.tags %}
+      <option value="{{ tag }}" {% if tag.as_str() == params.tag.as_str() %}selected{% endif %}>{{ tag }} ({{ count }})</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Uploaded
+    <select name="since" form="knowledge-search" class="ml-1 rounded border border-slate-300 px-2 py-1">
+      {% for (value, label) in self.since_options() %}
+      <option value="{{ value }}" {% if value == params.since %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+</div>
+
+{% if params.q.trim().is_empty() %}
+<table class="mt-4 w-full rounded-lg bg-white text-sm shadow">
+  <thead class="text-left text-slate-500">
+    <tr><th class="p-3">Document</th><th>Status</th><th>Uploaded</th><th>Pages</th><th>Tags</th></tr>
+  </thead>
+  <tbody>
+    {% for document in browse.documents %}
+    <tr class="border-t border-slate-100 align-top" data-document="{{ document.id }}">
+      <td class="p-3">{{ document.filename }}</td>
+      <td class="py-3">{{ document.status }}</td>
+      <td class="py-3">{{ self.date(document.created_at) }}</td>
+      <td class="py-3">{% if let Some(n) = document.page_count %}{{ n }}{% endif %}</td>
+      <td class="py-3 pr-3">
+        <form method="post" action="/documents/{{ document.id }}/tags" class="flex gap-2">
+          <input name="tags" value="{{ document.tags.join(", ") }}" placeholder="tag, another" aria-label="Tags for {{ document.filename }}"
+                 class="w-48 rounded border border-slate-300 px-2 py-1">
+          <button class="rounded border border-slate-300 px-2 py-1">Save</button>
+        </form>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5" class="p-3 text-slate-500">No documents match. Upload PDFs in the Pipeline tab.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<ol class="mt-4 space-y-4">
+  {% for group in matches %}
+  <li class="rounded-lg bg-white p-4 shadow" data-document="{{ group.document_id }}">
+    <h2 class="font-medium">{{ group.filename }}</h2>
+    <ol class="mt-2 space-y-2 text-sm">
+      {% for hit in group.passages %}
+      <li class="border-l-2 border-slate-200 pl-3">
+        <span class="text-xs text-slate-500">Page {{ hit.passage.page }}</span>
+        <p class="passage">{{ hit.highlight|safe }}</p>
+      </li>
+      {% endfor %}
+    </ol>
+  </li>
+  {% else %}
+  <li class="text-sm text-slate-500">No passages match.</li>
+  {% endfor %}
+</ol>
+{% endif %}

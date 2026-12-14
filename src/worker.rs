@@ -1,9 +1,10 @@
 //! `atlas worker`: claims ingestion jobs and runs each document through the pipeline.
 //!
 //! One loop runs per CPU core. Each claims a job, converts the PDF, cuts it
-//! into passages and stores them, embeds them and indexes them in Qdrant,
-//! moving the document's stage as it goes so the Pipeline tab can show it
-//! live. Conversion and embedding run on blocking threads.
+//! into passages and stores them, embeds them and indexes them in Qdrant
+//! and in Meilisearch, moving the document's stage as it goes so the Pipeline
+//! tab can show it live. When a job ends, the document's browse record in
+//! Meilisearch is updated. Conversion and embedding run on blocking threads.
 
 use std::{sync::Arc, time::Duration};
 
@@ -13,7 +14,7 @@ use tokio::task::JoinHandle;
 use crate::{
     app::App,
     converter::{Converter, PassageDraft},
-    embedder,
+    embedder, knowledge,
     qdrant::IndexedPassage,
     documents::{self, Stage},
     jobs::{self, Failure, Job},
@@ -61,7 +62,11 @@ async fn run(app: &App, converter: &Arc<Converter>, job: Job) {
             }
         }
     };
-    if let Err(error) = recorded {
+    let synced = match recorded {
+        Ok(()) => knowledge::sync_document(app, job.document_id).await,
+        Err(error) => Err(error),
+    };
+    if let Err(error) = synced {
         tracing::error!(error = format!("{error:#}"), "could not record a job's outcome");
     }
 }
@@ -98,7 +103,8 @@ async fn ingest(app: &App, converter: &Arc<Converter>, job: &Job) -> Result<()> 
             regions: passage.regions,
             dense,
         })
-        .collect();
+        .collect::<Vec<_>>();
+    app.search.index_passages(document.id, &indexed).await?;
     app.passages.index_document(document.id, indexed).await?;
     documents::set_stage(&app.db, document.id, Stage::Indexed, None).await
 }

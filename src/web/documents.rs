@@ -17,7 +17,7 @@ use super::{WebError, workspaces::InWorkspace};
 use crate::{
     app::App,
     documents::{self, Document, MAX_BYTES, Refused},
-    jobs,
+    jobs, knowledge,
 };
 
 pub fn routes() -> Router<App> {
@@ -89,7 +89,12 @@ async fn upload(State(app): State<App>, shell: InWorkspace, mut form: Multipart)
         return refuse(app, shell, StatusCode::UNPROCESSABLE_ENTITY, "Choose a PDF to upload.".into()).await;
     };
     match documents::upload(&app.db, &app.storage, shell.workspace.id, &filename, bytes).await {
-        Ok(uploaded) => Ok(Redirect::to(&format!("/pipeline#document-{}", uploaded.document_id)).into_response()),
+        Ok(uploaded) => {
+            if !uploaded.existing {
+                knowledge::sync_document(&app, uploaded.document_id).await?;
+            }
+            Ok(Redirect::to(&format!("/pipeline#document-{}", uploaded.document_id)).into_response())
+        }
         Err(error) => match error.downcast::<Refused>() {
             Ok(refused) => {
                 let status = match refused {
@@ -104,6 +109,8 @@ async fn upload(State(app): State<App>, shell: InWorkspace, mut form: Multipart)
 }
 
 async fn retry(State(app): State<App>, shell: InWorkspace, Path(id): Path<Uuid>) -> Result<Redirect, WebError> {
-    documents::retry(&app.db, shell.workspace.id, id).await?;
+    if documents::retry(&app.db, shell.workspace.id, id).await? {
+        knowledge::sync_document(&app, id).await?;
+    }
     Ok(Redirect::to("/pipeline"))
 }
