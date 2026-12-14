@@ -4,7 +4,10 @@
 //! the number the writer cites it by. The set is stored with the turn, so a
 //! citation can open the viewer at its regions long after the answer.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 
 use anyhow::Result;
 use serde::Serialize;
@@ -48,12 +51,25 @@ impl Evidence {
 
 /// A turn's evidence set while its agents run; clones share it.
 #[derive(Clone, Debug, Default)]
-pub struct EvidenceSet(Arc<Mutex<Vec<Evidence>>>);
+pub struct EvidenceSet {
+    items: Arc<Mutex<Vec<Evidence>>>,
+    searched: Arc<AtomicBool>,
+}
 
 impl EvidenceSet {
+    /// Records that an agent looked for evidence, so an empty set means none was found.
+    pub fn mark_searched(&self) {
+        self.searched.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether any agent looked for evidence this turn.
+    pub fn searched(&self) -> bool {
+        self.searched.load(Ordering::Relaxed)
+    }
+
     /// Adds a passage unless it is already in the set, and returns it as numbered there.
     pub fn add_passage(&self, document_id: Uuid, passage_id: Uuid, title: &str, page: i32, text: &str) -> Evidence {
-        let mut items = self.0.lock().unwrap();
+        let mut items = self.items.lock().unwrap();
         if let Some(existing) = items.iter().find(|e| e.passage_id == Some(passage_id)) {
             return existing.clone();
         }
@@ -73,7 +89,7 @@ impl EvidenceSet {
 
     /// Every item so far.
     pub fn items(&self) -> Vec<Evidence> {
-        self.0.lock().unwrap().clone()
+        self.items.lock().unwrap().clone()
     }
 }
 

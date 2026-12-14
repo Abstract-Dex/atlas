@@ -7,9 +7,9 @@ async fn a_question_streams_an_answer_with_its_label() {
     let t = TestApp::spawn().await;
     let client = signed_in(&t).await;
     t.create_workspace(&client, "Research", VALID_KEY).await;
-    // The knowledge agent runs first and finds nothing; the writer answers.
+    // The orchestrator plans without retrieval; the writer answers.
     t.openrouter.reply([
-        crate::stub::Reply::Text("Nothing to search for.".into()),
+        crate::stub::Reply::Text("No retrieval needed.".into()),
         crate::stub::Reply::Text("Atlas answers questions about documents.".into()),
     ]);
 

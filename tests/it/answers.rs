@@ -11,6 +11,16 @@ fn search(query: &str) -> Reply {
     Reply::ToolCall("search_knowledge", json!({ "query": query }))
 }
 
+/// The orchestrator delegates to the knowledge agent, which searches once and stops.
+fn delegated(query: &str) -> [Reply; 4] {
+    [
+        Reply::ToolCall("ask_knowledge_agent", json!({ "request": query })),
+        search(query),
+        Reply::Text("Searched.".into()),
+        Reply::Text("Evidence gathered.".into()),
+    ]
+}
+
 /// The `done` event's data: the finished reply's HTML.
 fn done(events: &str) -> String {
     let after = events.split("event: done").nth(1).expect("a done event");
@@ -23,11 +33,8 @@ async fn a_question_about_a_document_gets_an_answer_whose_citations_open_the_vie
     let client = signed_in(&t).await;
     let workspace = t.create_workspace(&client, "Research", VALID_KEY).await.parse().unwrap();
     upload_indexed(&t, &client).await;
-    t.openrouter.reply([
-        search("moisture in the eastern plots"),
-        Reply::Text("Found it.".into()),
-        Reply::Text("The eastern plots held more moisture than expected [1].".into()),
-    ]);
+    t.openrouter.reply(delegated("moisture in the eastern plots"));
+    t.openrouter.reply([Reply::Text("The eastern plots held more moisture than expected [1].".into())]);
 
     let reply = done(&ask(&t, &client, "What did the second survey find?").await);
     let link = reply.split("href=\"").nth(1).unwrap().split('"').next().unwrap().replace("&amp;", "&");
@@ -52,9 +59,8 @@ async fn an_invalid_citation_gets_one_retry_then_is_removed_with_a_warning() {
     let client = signed_in(&t).await;
     t.create_workspace(&client, "Research", VALID_KEY).await;
     upload_indexed(&t, &client).await;
+    t.openrouter.reply(delegated("moisture"));
     t.openrouter.reply([
-        search("moisture"),
-        Reply::Text("Found it.".into()),
         Reply::Text("Wet plots [1] and frost [9].".into()),
         Reply::Text("Wet plots [1] and frost [8].".into()),
     ]);
@@ -74,11 +80,8 @@ async fn a_question_the_documents_cannot_answer_is_answered_plainly() {
     let t = TestApp::spawn().await;
     let client = signed_in(&t).await;
     t.create_workspace(&client, "Research", VALID_KEY).await;
-    t.openrouter.reply([
-        search("quarterly revenue"),
-        Reply::Text("Nothing relevant.".into()),
-        Reply::Text("This was not found in your documents.".into()),
-    ]);
+    t.openrouter.reply(delegated("quarterly revenue"));
+    t.openrouter.reply([Reply::Text("This was not found in your documents.".into())]);
 
     let reply = done(&ask(&t, &client, "What was last quarter's revenue?").await);
     let writer_prompt = t.openrouter.requests().last().unwrap().to_string();

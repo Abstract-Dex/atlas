@@ -10,6 +10,7 @@ mod chat;
 mod converter;
 mod fallback;
 mod gateway;
+mod harness;
 mod jobs;
 mod monthly_cap;
 mod onboarding;

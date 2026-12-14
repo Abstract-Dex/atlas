@@ -1,24 +1,67 @@
 //! The Harness: the one engine that turns a question into a cited answer.
 //!
-//! Both the console chat and the API run it (ADR 0003). A turn runs the
-//! knowledge agent, which gathers the turn's evidence set, then the writer,
-//! which answers from the question and that evidence only. Each agent gets
-//! its own routing decision from the Decision Gateway.
+//! Both the console chat and the API run it (ADR 0003). The orchestrator
+//! plans the turn and delegates to sub-agents exposed to it as tools, which
+//! gather the turn's evidence set; then the writer answers from the question
+//! and that evidence only. Each agent run gets its own routing decision from
+//! the Decision Gateway; the orchestrator's and the knowledge agent's runs
+//! are each limited to five model calls.
 
 mod citations;
 mod knowledge;
+mod orchestrator;
 mod writer;
 
 pub use citations::{cited, render};
 
 use futures::channel::mpsc;
+use rig_agent::completion::PromptError;
 
 use crate::{
     app::App,
     conversations::{self, Turn},
     evidence::{self, Evidence, EvidenceSet},
+    gateway::{Call, Role, Routed},
+    ledger::Origin,
     monthly_cap,
+    pool::Needs,
 };
+
+/// The most model calls one tool-using agent run may make.
+const MAX_TURNS: usize = 5;
+
+/// Routes one tool-using agent run of a turn through the Decision Gateway.
+async fn route_tools(app: &App, turn: &Turn, role: Role, instruction: &str) -> anyhow::Result<Routed> {
+    let call = Call {
+        workspace_id: turn.workspace_id,
+        role,
+        origin: Origin::Turn(turn.id),
+        instruction: instruction.into(),
+        message: turn.question.clone(),
+        needs: Needs { tools: true, ..Needs::default() },
+    };
+    Ok(app.gateway.model(call).await?)
+}
+
+/// An agent run's outcome: reaching the turn limit ends it normally, keeping what it gathered.
+fn within_limit<T>(outcome: Result<T, PromptError>) -> anyhow::Result<()> {
+    match outcome {
+        Ok(_) | Err(PromptError::MaxTurns { .. }) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// A tool failure the model sees as text.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+struct ToolFailed(String);
+
+impl From<anyhow::Error> for ToolFailed {
+    fn from(error: anyhow::Error) -> Self {
+        tracing::warn!(error = format!("{error:#}"), "a tool failed");
+        Self("The tool failed; try another.".into())
+    }
+}
 
 /// What a turn emits while it runs.
 #[derive(Debug, Clone)]
@@ -61,9 +104,9 @@ pub fn answer(app: App, turn: Turn) -> mpsc::UnboundedReceiver<Event> {
 
 async fn run(app: &App, turn: &Turn, tx: &mpsc::UnboundedSender<Event>) -> anyhow::Result<(writer::Written, Vec<Evidence>)> {
     let gathered = EvidenceSet::default();
-    knowledge::gather(app, turn, &gathered).await?;
+    orchestrator::orchestrate(app, turn, &gathered).await?;
     let items = gathered.items();
-    let written = writer::write(app, turn, &items, tx).await?;
+    let written = writer::write(app, turn, &items, gathered.searched(), tx).await?;
     Ok((written, items))
 }
 
