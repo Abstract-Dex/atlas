@@ -93,3 +93,5 @@ Both tabs read the current workspace's ledger over the last 7, 30 or 90 days, an
 - calls the monthly cap refused, and requests no pool model could serve.
 
 Refused calls have no ledger entry, so the Decision Gateway records them beside the ledger.
+
+![The Usage tab: calls, tokens and cost, and cost over time by origin](images/usage.png)

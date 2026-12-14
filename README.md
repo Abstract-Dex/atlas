@@ -1,5 +1,7 @@
 # Atlas
 
+[![CI](https://github.com/Abstract-Dex/atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/Abstract-Dex/atlas/actions/workflows/ci.yml)
+
 A self-hosted document AI platform. Upload documents, search them, and chat with an AI that cites them, with every model call routed and metered.
 
 Atlas is one Rust binary beside Postgres, SeaweedFS, Qdrant and Meilisearch. Models come only from OpenRouter.
@@ -22,6 +24,18 @@ flowchart LR
   serve & worker --> qdrant[(Qdrant: dense + BM25 for answering)]
   serve & worker --> meili[(Meilisearch: people's search)]
 ```
+
+## Screenshots
+
+Every citation opens the original PDF with the cited passage highlighted:
+
+![The viewer, with a cited passage and its table highlighted in the original PDF](docs/images/viewer.png)
+
+The Knowledge tab searches passages and figure captions across a workspace's documents:
+
+![Knowledge search results, with the matching words highlighted in each passage](docs/images/knowledge.png)
+
+The document in these screenshots is a fictional handbook made for the demo.
 
 ## Quick start
 
