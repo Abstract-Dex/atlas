@@ -6,7 +6,7 @@
 //! entries of the calls that wrote it point at that id.
 
 use anyhow::Result;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 /// A conversation as the Chat tab lists it.
@@ -24,6 +24,8 @@ pub struct Message {
     pub content: String,
     pub status: String,
     pub error: Option<String>,
+    /// Why the answer's citations were changed, if they were.
+    pub warning: Option<String>,
 }
 
 /// A turn waiting to be answered: its id and the question it answers.
@@ -86,7 +88,7 @@ pub async fn get(db: &PgPool, owner: Owner, id: Uuid) -> Result<Option<Conversat
 pub async fn messages(db: &PgPool, conversation_id: Uuid) -> Result<Vec<Message>> {
     let rows = sqlx::query_as!(
         Message,
-        "SELECT id, role, content, status, error FROM messages WHERE conversation_id = $1 ORDER BY created_at",
+        "SELECT id, role, content, status, error, warning FROM messages WHERE conversation_id = $1 ORDER BY created_at",
         conversation_id
     )
     .fetch_all(db)
@@ -139,7 +141,7 @@ pub async fn claim(db: &PgPool, owner: Owner, turn_id: Uuid) -> Result<Option<Tu
 pub async fn turn(db: &PgPool, owner: Owner, turn_id: Uuid) -> Result<Option<Message>> {
     let row = sqlx::query_as!(
         Message,
-        "SELECT m.id, m.role, m.content, m.status, m.error FROM messages m JOIN conversations c ON c.id = m.conversation_id
+        "SELECT m.id, m.role, m.content, m.status, m.error, m.warning FROM messages m JOIN conversations c ON c.id = m.conversation_id
          WHERE m.id = $1 AND m.role = 'assistant' AND c.workspace_id = $2 AND c.user_id = $3",
         turn_id,
         owner.workspace_id,
@@ -150,9 +152,11 @@ pub async fn turn(db: &PgPool, owner: Owner, turn_id: Uuid) -> Result<Option<Mes
     Ok(row)
 }
 
-/// Stores a turn's finished answer.
-pub async fn finish(db: &PgPool, turn_id: Uuid, answer: &str) -> Result<()> {
-    sqlx::query!("UPDATE messages SET status = 'done', content = $2 WHERE id = $1", turn_id, answer).execute(db).await?;
+/// Stores a turn's finished answer and any warning about its citations.
+pub async fn finish(conn: &mut PgConnection, turn_id: Uuid, answer: &str, warning: Option<&str>) -> Result<()> {
+    sqlx::query!("UPDATE messages SET status = 'done', content = $2, warning = $3 WHERE id = $1", turn_id, answer, warning)
+        .execute(conn)
+        .await?;
     Ok(())
 }
 

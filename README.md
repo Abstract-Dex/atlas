@@ -42,7 +42,13 @@ Fallback and escalation stay inside the pool, and OpenRouter's own fallback list
 
 Each workspace can set a **monthly cap** in Settings; a new workspace has none. Before every call, Jev's included, the gateway compares this calendar month's spend (UTC, from the ledger) with the cap. Spend can pass the cap by at most one call. After that, calls are refused with "Monthly cap reached: raise it in Settings" until the cap is raised. The console shows a banner from 80% of the cap.
 
-The Chat tab streams the writer's answer. Each reply shows a label with the model, the routing reason, tokens and cost.
+## Cited answers
+
+A chat question is answered from the workspace's documents by the **Harness**. First the **knowledge agent** gathers evidence with read-only tools: `search_knowledge` (Qdrant's fused dense and BM25 retrieval), `search_documents` (Meilisearch), `get_page`, `get_document` and `list_documents`. Every passage a tool returns joins the turn's **evidence set**, numbered in the order it was found. Then the **writer** answers from the question and the evidence set only, citing evidence as `[1]` or `[2, 3]`. When the evidence doesn't answer the question, it says so plainly, and any general knowledge is labelled "Uncited:". Each agent gets its own routing decision and ledger entries, and each agent run is limited to five model calls. At the limit, the evidence found so far stands.
+
+Every **citation** is checked against the evidence set. If the answer cites a number that isn't there, the writer gets one retry that names the invalid citations. If the retry still has some, they are removed and the answer shows a warning. Document text reaches the models only as tool output and evidence, marked as data, never as instructions. The evidence set is stored with the turn.
+
+The Chat tab streams the writer's answer, then replaces it with the finished reply: each citation links to the viewer at the cited passage's regions, the cited evidence is listed under the answer, and a label shows the writer's model, its routing reason, and the turn's tokens and cost.
 
 ## Documents and the Pipeline tab
 

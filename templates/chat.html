@@ -14,19 +14,18 @@
     {% if let Some(current) = current %}
     <h1 class="text-lg font-semibold">{{ current.title }}</h1>
     <ol class="mt-4 space-y-4">
-      {% for (message, label) in messages %}
+      {% for (message, reply) in messages %}
       {% if message.role == "user" %}
       <li class="ml-auto max-w-[80%] rounded-lg bg-slate-900 px-4 py-2 text-white whitespace-pre-wrap">{{ message.content }}</li>
       {% else %}
-      <li class="max-w-[90%] rounded-lg bg-white px-4 py-3 shadow">
+      <li class="reply max-w-[90%] rounded-lg bg-white px-4 py-3 shadow">
         {% if message.status == "pending" || message.status == "running" %}
         <div class="answer whitespace-pre-wrap" data-stream="/chat/turns/{{ message.id }}/stream"></div>
         {% else if message.status == "failed" %}
         <p class="text-sm text-red-700" role="alert">{{ message.error.as_deref().unwrap_or("This turn failed.") }}</p>
-        {% else %}
-        <div class="answer whitespace-pre-wrap">{{ message.content }}</div>
+        {% else if let Some(reply) = reply %}
+        {{ reply|safe }}
         {% endif %}
-        {% if let Some(label) = label %}{% include "reply_label.html" %}{% endif %}
       </li>
       {% endif %}
       {% endfor %}
@@ -45,7 +44,12 @@
   for (const answer of document.querySelectorAll("[data-stream]")) {
     const source = new EventSource(answer.dataset.stream);
     source.addEventListener("token", (e) => { answer.textContent += e.data; });
-    source.addEventListener("done", (e) => { answer.insertAdjacentHTML("afterend", e.data); source.close(); });
+    source.addEventListener("restart", () => { answer.textContent = ""; });
+    // The finished reply replaces the streamed text: citations become links to the viewer.
+    source.addEventListener("done", (e) => {
+      if (e.data) answer.closest(".reply").innerHTML = e.data;
+      source.close();
+    });
     source.addEventListener("failed", (e) => {
       answer.textContent = "";
       answer.insertAdjacentHTML("afterend", '<p class="text-sm text-red-700" role="alert"></p>');

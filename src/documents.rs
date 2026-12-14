@@ -211,6 +211,38 @@ pub async fn passage_regions(db: &PgPool, workspace_id: Uuid, document_id: Uuid,
     Ok(regions.map(|Json(regions)| regions))
 }
 
+/// The ids and text of a document's passages that have a region on `page`, in reading order.
+pub async fn passages_on_page(db: &PgPool, workspace_id: Uuid, document_id: Uuid, page: i32) -> Result<Vec<(Uuid, String)>> {
+    let rows = sqlx::query!(
+        "SELECT id, text FROM passages WHERE document_id = $1 AND workspace_id = $2
+           AND regions @> jsonb_build_array(jsonb_build_object('page', $3::int)) ORDER BY ordinal",
+        document_id,
+        workspace_id,
+        page
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.id, r.text)).collect())
+}
+
+/// A document's section headings in reading order, each once.
+pub async fn outline(db: &PgPool, workspace_id: Uuid, document_id: Uuid) -> Result<Vec<String>> {
+    let rows = sqlx::query_scalar!(
+        "SELECT headings FROM passages WHERE document_id = $1 AND workspace_id = $2 ORDER BY ordinal",
+        document_id,
+        workspace_id
+    )
+    .fetch_all(db)
+    .await?;
+    let mut outline: Vec<String> = Vec::new();
+    for heading in rows.into_iter().flatten() {
+        if !outline.contains(&heading) {
+            outline.push(heading);
+        }
+    }
+    Ok(outline)
+}
+
 /// Replaces a document's tags: trimmed, without blanks or repeats.
 pub async fn set_tags(db: &PgPool, workspace_id: Uuid, id: Uuid, tags: &[String]) -> Result<()> {
     let mut clean: Vec<String> = tags.iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();

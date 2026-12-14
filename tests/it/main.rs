@@ -4,6 +4,7 @@
 //! only `atlas_*` names and the `atlas` bucket. Otherwise they start their own
 //! containers. Everything is one test binary, so containers start once.
 
+mod answers;
 mod boot;
 mod chat;
 mod converter;

@@ -13,6 +13,7 @@ pub mod crypto;
 pub mod db;
 pub mod documents;
 pub mod embedder;
+pub mod evidence;
 pub mod gateway;
 pub mod harness;
 pub mod init;

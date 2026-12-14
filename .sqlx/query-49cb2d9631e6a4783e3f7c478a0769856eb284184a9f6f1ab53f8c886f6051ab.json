@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, role, content, status, error FROM messages WHERE conversation_id = $1 ORDER BY created_at",
+  "query": "SELECT id, role, content, status, error, warning FROM messages WHERE conversation_id = $1 ORDER BY created_at",
   "describe": {
     "columns": [
       {
@@ -57,6 +57,17 @@
             "name": "error"
           }
         }
+      },
+      {
+        "ordinal": 5,
+        "name": "warning",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "warning"
+          }
+        }
       }
     ],
     "parameters": {
@@ -69,8 +80,9 @@
       false,
       false,
       false,
+      true,
       true
     ]
   },
-  "hash": "9b829e315cbb5637c6533a84e76ae23831649f8ca73a8069e868f03b6b1bfc7f"
+  "hash": "49cb2d9631e6a4783e3f7c478a0769856eb284184a9f6f1ab53f8c886f6051ab"
 }

@@ -21,6 +21,8 @@ use crate::support::VALID_KEY;
 #[derive(Clone, Debug)]
 pub enum Reply {
     Text(String),
+    /// A call of one tool, with its JSON arguments.
+    ToolCall(&'static str, Value),
     /// An HTTP error from the provider.
     Error(u16),
 }
@@ -147,6 +149,7 @@ async fn completions(State(script): Shared, Json(request): Json<Value>) -> Respo
             let error = json!({ "error": { "code": status, "message": "provider error" } });
             return (StatusCode::from_u16(status).unwrap(), Json(error)).into_response();
         }
+        Reply::ToolCall(name, arguments) => return tool_call(&request, &model, name, arguments, usage),
         Reply::Text(text) => text,
     };
     if request["stream"].as_bool() != Some(true) {
@@ -170,6 +173,26 @@ async fn completions(State(script): Shared, Json(request): Json<Value>) -> Respo
     events.push(last);
     let mut body: String = events.iter().map(|e| format!("data: {e}\n\n")).collect();
     body.push_str("data: [DONE]\n\n");
+    ([("content-type", "text/event-stream")], body).into_response()
+}
+
+fn tool_call(request: &Value, model: &str, name: &str, arguments: Value, usage: Value) -> Response {
+    let call = json!({ "id": "call_1", "type": "function", "function": { "name": name, "arguments": arguments.to_string() } });
+    if request["stream"].as_bool() != Some(true) {
+        return Json(json!({
+            "id": "gen-1", "object": "chat.completion", "created": 1, "model": model,
+            "choices": [{ "index": 0, "message": { "role": "assistant", "content": null, "tool_calls": [call] }, "finish_reason": "tool_calls" }],
+            "usage": usage
+        }))
+        .into_response();
+    }
+    let mut delta = call.clone();
+    delta["index"] = json!(0);
+    let first = json!({ "id": "gen-1", "object": "chat.completion.chunk", "created": 1, "model": model,
+        "choices": [{ "index": 0, "delta": { "role": "assistant", "tool_calls": [delta] }, "finish_reason": null }] });
+    let last = json!({ "id": "gen-1", "object": "chat.completion.chunk", "created": 1, "model": model,
+        "choices": [{ "index": 0, "delta": {}, "finish_reason": "tool_calls" }], "usage": usage });
+    let body = format!("data: {first}\n\ndata: {last}\n\ndata: [DONE]\n\n");
     ([("content-type", "text/event-stream")], body).into_response()
 }
 

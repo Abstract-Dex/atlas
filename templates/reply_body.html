@@ -1,0 +1,15 @@
+<div class="answer whitespace-pre-wrap [&_a.citation]:font-medium [&_a.citation]:text-amber-800 [&_a.citation]:underline [&_a.citation]:underline-offset-2">{{ answer|safe }}</div>
+{% if let Some(warning) = warning %}
+<p class="mt-2 rounded bg-amber-50 px-3 py-2 text-xs text-amber-800" role="status">{{ warning }}</p>
+{% endif %}
+{% if !cited.is_empty() %}
+<ol class="cited-evidence mt-3 space-y-1 border-t border-slate-100 pt-2 text-xs text-slate-600">
+  {% for item in cited %}
+  <li>
+    {% if let Some(href) = item.href() %}<a href="{{ href }}" class="hover:underline">[{{ item.number }}] {{ item.title }}{% if let Some(page) = item.page %}, page {{ page }}{% endif %}</a>
+    {% else %}[{{ item.number }}] {{ item.title }}{% endif %}
+  </li>
+  {% endfor %}
+</ol>
+{% endif %}
+{% if let Some(label) = label %}{% include "reply_label.html" %}{% endif %}

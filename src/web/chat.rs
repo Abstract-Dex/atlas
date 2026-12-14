@@ -25,6 +25,7 @@ use super::{WebError, workspaces::InWorkspace};
 use crate::{
     app::App,
     conversations::{self, Conversation, Message, Owner},
+    evidence::{self, Evidence},
     harness,
     ledger::{self, TurnLabel},
 };
@@ -49,13 +50,30 @@ struct ChatPage {
     shell: InWorkspace,
     conversations: Vec<Conversation>,
     current: Option<Conversation>,
-    messages: Vec<(Message, Option<TurnLabel>)>,
+    /// Each message, with its rendered reply when it is a finished turn.
+    messages: Vec<(Message, Option<ReplyBody>)>,
 }
 
+/// A finished reply: the answer with citation links, the evidence it cites, any warning, and its label.
 #[derive(Template)]
-#[template(path = "reply_label.html")]
-struct LabelFragment {
-    label: TurnLabel,
+#[template(path = "reply_body.html")]
+struct ReplyBody {
+    answer: String,
+    cited: Vec<Evidence>,
+    warning: Option<String>,
+    label: Option<TurnLabel>,
+}
+
+impl ReplyBody {
+    async fn load(app: &App, workspace_id: Uuid, message: &Message) -> anyhow::Result<Self> {
+        let evidence = evidence::load(&app.db, workspace_id, message.id).await?;
+        Ok(Self {
+            cited: harness::cited(&message.content, &evidence),
+            answer: harness::render(&message.content, &evidence),
+            warning: message.warning.clone(),
+            label: ledger::turn_label(&app.db, workspace_id, message.id).await?,
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -84,8 +102,11 @@ async fn show(State(app): State<App>, shell: InWorkspace, Path(id): Path<Uuid>) 
     };
     let mut messages = Vec::new();
     for message in conversations::messages(&app.db, id).await? {
-        let label = ledger::turn_label(&app.db, shell.workspace.id, message.id).await?;
-        messages.push((message, label));
+        let reply = match message.status.as_str() {
+            "done" if message.role == "assistant" => Some(ReplyBody::load(&app, shell.workspace.id, &message).await?),
+            _ => None,
+        };
+        messages.push((message, reply));
     }
     let conversations = conversations::list(&app.db, shell.owner()).await?;
     Ok(Html(ChatPage { shell, conversations, current: Some(current), messages }.render()?).into_response())
@@ -139,9 +160,18 @@ fn boxed(events: impl Stream<Item = Event> + Send + 'static) -> impl Stream<Item
 async fn sse_event(app: &App, owner: Owner, turn_id: Uuid, event: harness::Event) -> Event {
     match event {
         harness::Event::Token(text) => Event::default().event("token").data(text),
+        harness::Event::Restart => Event::default().event("restart").data(""),
         harness::Event::Done => {
-            let label = ledger::turn_label(&app.db, owner.workspace_id, turn_id).await.ok().flatten();
-            let html = label.and_then(|label| LabelFragment { label }.render().ok()).unwrap_or_default();
+            let html = match conversations::turn(&app.db, owner, turn_id).await {
+                Ok(Some(message)) => match ReplyBody::load(app, owner.workspace_id, &message).await {
+                    Ok(body) => body.render().unwrap_or_default(),
+                    Err(error) => {
+                        tracing::error!(error = format!("{error:#}"), "could not render a reply");
+                        String::new()
+                    }
+                },
+                _ => String::new(),
+            };
             Event::default().event("done").data(html)
         }
         harness::Event::Failed(error) => Event::default().event("failed").data(error),

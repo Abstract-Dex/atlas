@@ -204,6 +204,25 @@ pub async fn wait_for_stage(t: &TestApp, stage: &str) -> String {
     current
 }
 
+/// Uploads the two-page fixture as field-report.pdf, runs a worker, and waits until it is indexed.
+pub async fn upload_indexed(t: &TestApp, client: &reqwest::Client) -> uuid::Uuid {
+    let pdf = std::fs::read("tests/fixtures/sample.pdf").unwrap();
+    let form = reqwest::multipart::Form::new().part("file", reqwest::multipart::Part::bytes(pdf).file_name("field-report.pdf"));
+    client.post(format!("{}/documents", t.url)).multipart(form).send().await.unwrap();
+    t.start_worker(1);
+    assert_eq!(wait_for_stage(t, "indexed").await, "indexed");
+    sqlx::query_scalar("SELECT id FROM documents").fetch_one(&t.app.db).await.unwrap()
+}
+
+/// Asks a question in a new conversation and returns the turn's SSE stream as text.
+pub async fn ask(t: &TestApp, client: &reqwest::Client, question: &str) -> String {
+    let response = client.post(format!("{}/chat", t.url)).form(&[("question", question)]).send().await.unwrap();
+    let conversation = location(&response).to_string();
+    let page = client.get(format!("{}{conversation}", t.url)).send().await.unwrap().text().await.unwrap();
+    let stream = page.split("data-stream=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    client.get(format!("{}{stream}", t.url)).send().await.unwrap().text().await.unwrap()
+}
+
 /// An HTTP client that keeps cookies and does not follow redirects.
 pub fn browser() -> reqwest::Client {
     reqwest::Client::builder().cookie_store(true).redirect(reqwest::redirect::Policy::none()).build().unwrap()
