@@ -65,6 +65,7 @@ impl TestApp {
             app_key: rand::random(),
             assets_dir: "assets".into(),
             openrouter_url: openrouter.url.clone(),
+            brave_url: openrouter.brave_url.clone(),
             jev_model: "typesafe/jev-1.14".into(),
             models_dir: ".models".into(),
             job_backoff: std::time::Duration::ZERO,

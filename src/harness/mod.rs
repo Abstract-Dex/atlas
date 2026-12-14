@@ -14,6 +14,7 @@ mod knowledge;
 mod memory;
 mod orchestrator;
 mod trace;
+mod web;
 mod writer;
 
 pub use citations::{cited, render};

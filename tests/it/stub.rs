@@ -1,5 +1,6 @@
 //! OpenRouter stubbed at the HTTP boundary: key checks, the catalog, and
-//! scripted chat completions, streamed or whole, with usage and cost.
+//! scripted chat completions, streamed or whole, with usage and cost. The
+//! same server plays Brave Search and the web pages its results point at.
 
 use std::{
     collections::VecDeque,
@@ -51,12 +52,18 @@ struct Script {
     requests: Vec<Value>,
     jev: VecDeque<JevReply>,
     jev_requests: Vec<Value>,
+    /// The Brave Search keys each search request carried.
+    brave_keys: Vec<String>,
+    /// Where the stub's web pages are served from.
+    pages_url: String,
 }
 
 /// A running stub; clones share its state.
 #[derive(Clone)]
 pub struct OpenRouterStub {
     pub url: String,
+    /// Brave Search's API base URL, as Atlas is configured with it.
+    pub brave_url: String,
     script: Arc<Mutex<Script>>,
 }
 
@@ -72,11 +79,26 @@ impl OpenRouterStub {
             .route("/api/v1/models", get(models))
             .route("/api/v1/chat/completions", post(completions))
             .route("/api/alpha/decisions", post(decisions))
+            .route("/brave/res/v1/web/search", get(brave_search))
+            .route("/pages/{name}", get(page))
             .with_state(script.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/api/v1", listener.local_addr().unwrap());
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        script.lock().unwrap().pages_url = format!("{base}/pages");
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-        Self { url, script }
+        Self { url: format!("{base}/api/v1"), brave_url: format!("{base}/brave/res/v1"), script }
+    }
+
+    /// The URL of one of the stub's web pages.
+    #[allow(dead_code)]
+    pub fn page_url(&self, name: &str) -> String {
+        format!("{}/{name}", self.script.lock().unwrap().pages_url)
+    }
+
+    /// The Brave Search key of every search so far.
+    #[allow(dead_code)]
+    pub fn brave_keys(&self) -> Vec<String> {
+        self.script.lock().unwrap().brave_keys.clone()
     }
 
     /// Adds a model to the catalog the stub serves.
@@ -214,4 +236,25 @@ async fn decisions(State(script): Shared, Json(request): Json<Value>) -> Respons
         "usage": { "input_tokens": 120, "output_tokens": 0, "cost": JEV_COST }
     }))
     .into_response()
+}
+
+/// Brave Search: two results for any query, pointing at the stub's pages.
+async fn brave_search(State(script): Shared, headers: HeaderMap) -> Json<Value> {
+    let mut script = script.lock().unwrap();
+    let key = headers.get("x-subscription-token").and_then(|v| v.to_str().ok()).unwrap_or_default();
+    script.brave_keys.push(key.to_string());
+    let pages = &script.pages_url;
+    Json(json!({ "web": { "results": [
+        { "title": "Harbour opening hours", "url": format!("{pages}/harbour"), "description": "The <strong>harbour</strong> opens at six." },
+        { "title": "Tide tables", "url": format!("{pages}/tides"), "description": "High tide is at noon." }
+    ] } }))
+}
+
+/// A web page, with markup and a script that fetched text must not keep.
+async fn page(axum::extract::Path(name): axum::extract::Path<String>) -> Response {
+    let html = format!(
+        "<html><head><title>{name} page</title><script>var secret = 1;</script></head>\
+         <body><h1>The {name}</h1><p>From May, the {name} opens at 05:30 &amp; closes at 22:00.</p></body></html>"
+    );
+    ([("content-type", "text/html; charset=utf-8")], html).into_response()
 }

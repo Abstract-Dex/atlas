@@ -28,6 +28,8 @@ pub struct Config {
     pub assets_dir: PathBuf,
     /// OpenRouter's API base URL; tests point it at a stub.
     pub openrouter_url: String,
+    /// Brave Search's API base URL, used only by workspaces with web access on; tests point it at a stub.
+    pub brave_url: String,
     /// The Jev version the Decision Gateway asks, pinned so routing stays stable.
     pub jev_model: String,
     /// Where the local models are: docling's and the embedding model's (`.models`).
@@ -79,6 +81,7 @@ impl Config {
             app_key: decode_app_key(&app_key)?,
             assets_dir: var("ATLAS_ASSETS_DIR").unwrap_or("assets".into()).into(),
             openrouter_url: var("ATLAS_OPENROUTER_URL").unwrap_or("https://openrouter.ai/api/v1".into()),
+            brave_url: var("ATLAS_BRAVE_URL").unwrap_or("https://api.search.brave.com/res/v1".into()),
             jev_model: var("ATLAS_JEV_MODEL").unwrap_or("typesafe/jev-1.14".into()),
             models_dir: var("ATLAS_MODELS_DIR").unwrap_or(".models".into()).into(),
             job_backoff: Duration::from_secs(var("ATLAS_JOB_BACKOFF_SECS").map_or(Ok(10), |s| s.parse()).context("ATLAS_JOB_BACKOFF_SECS")?),

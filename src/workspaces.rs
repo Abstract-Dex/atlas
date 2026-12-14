@@ -1,7 +1,7 @@
 //! Workspaces: the boundary that owns documents, keys, pool, settings and usage.
 //!
 //! Every workspace belongs to the one user and holds its own OpenRouter key,
-//! sealed with the app key. Every workspace-owned record carries its id, and
+//! and optionally a Brave Search key for web access, both sealed with the app key. Every workspace-owned record carries its id, and
 //! every query filters by it (ADR 0001).
 
 use anyhow::Result;
@@ -72,5 +72,49 @@ pub async fn set_routing_policy(db: &PgPool, workspace_id: Uuid, policy: Routing
     sqlx::query!("UPDATE workspaces SET routing_policy = $2 WHERE id = $1", workspace_id, policy.as_str())
         .execute(db)
         .await?;
+    Ok(())
+}
+
+/// A workspace's web access setting, as Settings shows it.
+#[derive(Clone, Debug)]
+pub struct WebAccess {
+    pub enabled: bool,
+    /// The last four characters of the stored Brave Search key, if there is one.
+    pub key_hint: Option<String>,
+}
+
+/// The workspace's web access setting.
+pub async fn web_access(db: &PgPool, app_key: &[u8; 32], workspace_id: Uuid) -> Result<WebAccess> {
+    let row = sqlx::query!("SELECT web_access, brave_key FROM workspaces WHERE id = $1", workspace_id).fetch_one(db).await?;
+    let key_hint = match row.brave_key {
+        Some(sealed) => {
+            let key = crypto::open(app_key, &sealed)?;
+            Some(format!("…{}", &key[key.len().saturating_sub(4)..]))
+        }
+        None => None,
+    };
+    Ok(WebAccess { enabled: row.web_access, key_hint })
+}
+
+/// The workspace's Brave Search key, decrypted, when web access is on.
+pub async fn brave_key(db: &PgPool, app_key: &[u8; 32], workspace_id: Uuid) -> Result<Option<String>> {
+    let sealed = sqlx::query_scalar!("SELECT brave_key FROM workspaces WHERE id = $1 AND web_access", workspace_id)
+        .fetch_optional(db)
+        .await?
+        .flatten();
+    sealed.map(|sealed| crypto::open(app_key, &sealed)).transpose()
+}
+
+/// Turns web access on or off, replacing the Brave Search key when `key` is given.
+pub async fn set_web_access(db: &PgPool, app_key: &[u8; 32], workspace_id: Uuid, enabled: bool, key: Option<&str>) -> Result<()> {
+    let sealed = key.map(|key| crypto::seal(app_key, key));
+    sqlx::query!(
+        "UPDATE workspaces SET web_access = $2, brave_key = COALESCE($3, brave_key) WHERE id = $1",
+        workspace_id,
+        enabled,
+        sealed
+    )
+    .execute(db)
+    .await?;
     Ok(())
 }

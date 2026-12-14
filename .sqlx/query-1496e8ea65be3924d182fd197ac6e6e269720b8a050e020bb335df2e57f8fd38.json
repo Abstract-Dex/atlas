@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE workspaces SET web_access = $2, brave_key = COALESCE($3, brave_key) WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1496e8ea65be3924d182fd197ac6e6e269720b8a050e020bb335df2e57f8fd38"
+}

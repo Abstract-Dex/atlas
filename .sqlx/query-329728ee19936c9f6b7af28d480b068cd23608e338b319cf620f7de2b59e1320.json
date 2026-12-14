@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT number, kind, document_id, passage_id, title, page, text FROM evidence\n         WHERE turn_id = $1 AND workspace_id = $2 ORDER BY number",
+  "query": "SELECT number, kind, document_id, passage_id, title, page, url, text FROM evidence\n         WHERE turn_id = $1 AND workspace_id = $2 ORDER BY number",
   "describe": {
     "columns": [
       {
@@ -71,6 +71,17 @@
       },
       {
         "ordinal": 6,
+        "name": "url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "evidence",
+            "name": "url"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
         "name": "text",
         "type_info": "Text",
         "origin": {
@@ -94,8 +105,9 @@
       true,
       false,
       true,
+      true,
       false
     ]
   },
-  "hash": "7e8ea66657f12ab4b8432a37761a63d688a79ec890e61441e280fbe3941d20f4"
+  "hash": "329728ee19936c9f6b7af28d480b068cd23608e338b319cf620f7de2b59e1320"
 }

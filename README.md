@@ -56,6 +56,10 @@ A conversation can have a **scope**: the documents it is limited to, fixed when 
 
 The Chat tab streams the writer's answer, then replaces it with the finished reply: each citation links to the viewer at the cited passage's regions, the cited evidence is listed under the answer, and a label shows the writer's model, its routing reason, and the turn's tokens and cost.
 
+## Web research
+
+Web access is off for every new workspace. In **Settings**, turn it on and enter a Brave Search key, which is stored encrypted like the OpenRouter key. Only then is the orchestrator offered `ask_web_research_agent`. The **web research agent** has two tools: `web_search`, which asks Brave Search, and `fetch_url`, which reads a page's text. `fetch_url` opens only URLs that `web_search` returned in the same turn, or that the user typed in their message, matched exactly. A search result with a query string or fragment added is refused, and redirects are not followed. Search results and fetched pages join the evidence set as web sources, marked as web data in the prompts, and an answer cites them like passages: the citation opens the page. Jev never sees web text.
+
 ## Documents and the Pipeline tab
 
 Upload PDFs of up to 100 MB in the **Pipeline** tab. A **document** is identified by its content, so uploading the same file again returns the existing document. The original is stored in SeaweedFS under the workspace id, and a job is queued in Postgres. Every `atlas worker` loop claims jobs with `FOR UPDATE SKIP LOCKED`, so no two loops ever take the same job, however many workers run.
@@ -92,6 +96,7 @@ Every service location can be overridden with an `ATLAS_*` variable, so `cargo r
 | `ATLAS_APP_KEY` | from the secrets volume (32 bytes, base64) |
 | `ATLAS_OPENROUTER_URL` | `https://openrouter.ai/api/v1` |
 | `ATLAS_JEV_MODEL` | `typesafe/jev-1.14` |
+| `ATLAS_BRAVE_URL` | `https://api.search.brave.com/res/v1` |
 | `ATLAS_MODELS_DIR` | `.models` (`/app/.models` in the image) |
 | `ATLAS_JOB_BACKOFF_SECS` | `10` |
 | `ATLAS_PREFIX` | `atlas`: the prefix of every collection and index |

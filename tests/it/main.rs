@@ -24,4 +24,5 @@ mod stub;
 mod support;
 mod trace;
 mod viewer;
+mod web;
 mod workspaces;

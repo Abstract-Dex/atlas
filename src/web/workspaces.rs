@@ -23,7 +23,7 @@ use crate::{
     pool::{self, Pool, Tier},
     routing::RoutingPolicy,
     users::{self, User},
-    workspaces::{self, Workspace},
+    workspaces::{self, WebAccess, Workspace},
 };
 
 pub fn routes() -> Router<App> {
@@ -37,6 +37,7 @@ pub fn routes() -> Router<App> {
         .route("/settings/pool/pin", post(pin))
         .route("/settings/routing-policy", post(set_policy))
         .route("/settings/monthly-cap", post(set_cap))
+        .route("/settings/web-access", post(set_web_access))
         .route("/catalog/refresh", post(refresh_catalog))
 }
 
@@ -96,6 +97,7 @@ struct SettingsPage {
     back: &'static str,
     policy: RoutingPolicy,
     policies: [RoutingPolicy; 3],
+    web: WebAccess,
 }
 
 #[derive(Deserialize)]
@@ -121,6 +123,14 @@ struct PinForm {
 #[derive(Deserialize)]
 struct CapForm {
     cap: String,
+}
+
+#[derive(Deserialize)]
+struct WebAccessForm {
+    /// Present, as "on", when the box is ticked.
+    web_access: Option<String>,
+    #[serde(default)]
+    brave_key: String,
 }
 
 #[derive(Deserialize)]
@@ -241,6 +251,19 @@ async fn set_cap(State(app): State<App>, shell: InWorkspace, Form(form): Form<Ca
     Ok(Redirect::to("/settings").into_response())
 }
 
+/// Turns web access on or off. Turning it on needs a Brave Search key, given now or kept from before.
+async fn set_web_access(State(app): State<App>, shell: InWorkspace, Form(form): Form<WebAccessForm>) -> Result<Response, WebError> {
+    let enabled = form.web_access.is_some();
+    let key = Some(form.brave_key.trim()).filter(|k| !k.is_empty());
+    let stored = workspaces::web_access(&app.db, &app.config.app_key, shell.workspace.id).await?;
+    if enabled && key.is_none() && stored.key_hint.is_none() {
+        let page = settings_page(&app, shell, Some("Enter a Brave Search key to turn on web access.".into())).await?;
+        return Ok((StatusCode::UNPROCESSABLE_ENTITY, page).into_response());
+    }
+    workspaces::set_web_access(&app.db, &app.config.app_key, shell.workspace.id, enabled, key).await?;
+    Ok(Redirect::to("/settings").into_response())
+}
+
 /// Refreshes the catalog and returns to the page that asked.
 async fn refresh_catalog(State(app): State<App>, _: SignedIn, Form(form): Form<Back>) -> Result<Redirect, WebError> {
     catalog::refresh(&app).await?;
@@ -255,6 +278,7 @@ async fn settings_page(app: &App, shell: InWorkspace, error: Option<String>) -> 
     let selected: Vec<String> = pool.models.iter().map(|m| m.model.id.clone()).collect();
     let catalog = catalog_rows(app, &selected).await?;
     let policy = workspaces::routing_policy(&app.db, shell.workspace.id).await?;
+    let web = workspaces::web_access(&app.db, &app.config.app_key, shell.workspace.id).await?;
     let page = SettingsPage {
         shell,
         key_hint,
@@ -265,6 +289,7 @@ async fn settings_page(app: &App, shell: InWorkspace, error: Option<String>) -> 
         back: "/settings",
         policy,
         policies: RoutingPolicy::ALL,
+        web,
     };
     Ok(Html(page.render()?))
 }

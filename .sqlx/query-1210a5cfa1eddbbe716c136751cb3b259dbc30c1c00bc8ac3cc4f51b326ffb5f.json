@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT brave_key FROM workspaces WHERE id = $1 AND web_access",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "brave_key",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "workspaces",
+            "name": "brave_key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "1210a5cfa1eddbbe716c136751cb3b259dbc30c1c00bc8ac3cc4f51b326ffb5f"
+}

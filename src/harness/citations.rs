@@ -70,7 +70,7 @@ pub fn render(answer: &str, evidence: &[Evidence]) -> String {
         numbers
             .iter()
             .map(|n| match evidence.iter().find(|e| e.number == *n).and_then(Evidence::href) {
-                Some(href) => format!(r#"<a href="{href}" class="citation">[{n}]</a>"#),
+                Some(href) => format!(r#"<a href="{}" class="citation">[{n}]</a>"#, escape(&href)),
                 None => format!("[{n}]"),
             })
             .collect()
@@ -115,6 +115,7 @@ mod tests {
                 passage_id: Some(Uuid::nil()),
                 title: "report.pdf".into(),
                 page: Some(1),
+                url: None,
                 text: "text".into(),
             })
             .collect()
@@ -143,5 +144,9 @@ mod tests {
     fn renders_escaped_text_with_links_to_the_viewer() {
         let html = render("A < B [1]", &evidence(&[1]));
         assert_eq!(html, format!(r#"A &lt; B <a href="/documents/{0}/view?passage={0}" class="citation">[1]</a>"#, Uuid::nil()));
+        let mut web = evidence(&[1, 2]);
+        (web[0].url, web[1].url) = (Some(r#"https://example.org/?a="b"&c"#.into()), Some("javascript:alert(1)".into()));
+        let html = render("[1] [2]", &web);
+        assert_eq!(html, r#"<a href="https://example.org/?a=&quot;b&quot;&amp;c" class="citation">[1]</a> [2]"#, "web URLs are escaped, and only http(s) links");
     }
 }
