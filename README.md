@@ -90,3 +90,7 @@ Open <http://localhost:8080>. Create your user (an install has exactly one), the
 - [Development](docs/development.md): running from source, configuration and tests.
 - [GLOSSARY.md](GLOSSARY.md): the domain terms.
 - [docs/adr/](docs/adr/): the architectural decisions.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Vendored PDF.js (Apache-2.0) and Chart.js (MIT) keep their own licenses in `assets/vendor/`.
