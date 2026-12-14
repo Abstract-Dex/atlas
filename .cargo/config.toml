@@ -1,0 +1,4 @@
+# Queries are checked at compile time against the cached metadata in .sqlx/.
+# After changing a query or migration, refresh it with `cargo sqlx prepare -- --all-targets`.
+[env]
+SQLX_OFFLINE = "true"

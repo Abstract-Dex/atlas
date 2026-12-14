@@ -1,0 +1,54 @@
+# Atlas
+
+A self-hosted document AI platform. Upload documents, search them, and chat with an AI that cites them, with every model call routed and metered.
+
+Atlas is one Rust binary beside Postgres, SeaweedFS, Qdrant and Meilisearch. Models come only from OpenRouter.
+
+## Quick start
+
+```sh
+docker compose up
+```
+
+Then open <http://localhost:8080>. There is no `.env` file and nothing to edit: on first run, `atlas init` generates every secret into a Docker volume and keeps it for later runs.
+
+Only the console is published, on `127.0.0.1:8080`. To reach it from other machines, change the `serve` port line in `compose.yaml` to `"8080:8080"`.
+
+## How it runs
+
+| Service | Role |
+| --- | --- |
+| `init` | One-shot: writes the Postgres password, S3 keys and SeaweedFS identities, Meilisearch master key and app encryption key |
+| `serve` | `atlas serve`: the API and the console. Runs migrations and creates the bucket, Qdrant collection and Meilisearch indexes on every boot |
+| `postgres` | Postgres 17: every relational record |
+| `seaweedfs` | Original files over S3. Starts only after its identities file exists |
+| `qdrant` | Passage vectors and BM25 for answering |
+| `meilisearch` | People's search over passages and documents |
+
+`GET /healthz` returns `ok` once `atlas serve` is up.
+
+## Development
+
+Every service location can be overridden with an `ATLAS_*` variable, so `cargo run -- serve` and the tests can use services that are already running:
+
+| Variable | Default |
+| --- | --- |
+| `ATLAS_DATABASE_URL` | `postgres://atlas:<secret>@postgres:5432/atlas` |
+| `ATLAS_S3_ENDPOINT`, `ATLAS_S3_REGION`, `ATLAS_S3_BUCKET` | `http://seaweedfs:8333`, `us-east-1`, `atlas` |
+| `ATLAS_S3_ACCESS_KEY`, `ATLAS_S3_SECRET_KEY` | from the secrets volume |
+| `ATLAS_QDRANT_URL`, `ATLAS_QDRANT_API_KEY` | `http://qdrant:6334`, none |
+| `ATLAS_MEILI_URL`, `ATLAS_MEILI_KEY` | `http://meilisearch:7700`, from the secrets volume |
+| `ATLAS_APP_KEY` | from the secrets volume (32 bytes, base64) |
+| `ATLAS_PREFIX` | `atlas`: the prefix of every collection and index |
+| `ATLAS_BIND` | `0.0.0.0:8080` |
+
+`cargo test` runs the integration tests. If a `.env.dev` file sets the variables above, they use those services, creating only `atlas_*` collections and indexes. Otherwise they start their own containers with testcontainers.
+
+SQL is checked at compile time against `.sqlx/`. After changing a query or migration, run `cargo sqlx prepare -- --all-targets` against a migrated database.
+
+The console's CSS is built with the Tailwind standalone CLI: `tailwindcss -i styles/app.css -o assets/app.css`. The Docker image does this for you.
+
+## Learn more
+
+- [GLOSSARY.md](GLOSSARY.md): the domain terms, used exactly in code and UI.
+- [docs/adr/](docs/adr/): the architectural decisions.

@@ -1,0 +1,8 @@
+//! Integration tests at Atlas's seams, against real services.
+//!
+//! With `.env.dev` present (or `ATLAS_*` set) they use those services, touching
+//! only `atlas_*` names and the `atlas` bucket. Otherwise they start their own
+//! containers. Everything is one test binary, so containers start once.
+
+mod boot;
+mod support;

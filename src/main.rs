@@ -1,0 +1,51 @@
+//! The `atlas` command: one binary, three process roles.
+
+use std::path::PathBuf;
+
+use anyhow::Result;
+use atlas::{app::App, config::Config};
+use clap::{Parser, Subcommand};
+
+#[derive(Parser)]
+#[command(version, about)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Serve the API and the console.
+    Serve,
+    /// Process ingestion jobs.
+    Worker,
+    /// Generate the install's secrets if they are missing.
+    Init {
+        #[arg(long, env = "ATLAS_SECRETS_DIR", default_value = "/secrets")]
+        dir: PathBuf,
+    },
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .init();
+    match Cli::parse().command {
+        Command::Init { dir } => atlas::init::run(&dir),
+        Command::Serve => {
+            let config = Config::from_env()?;
+            let bind = config.bind;
+            let app = App::start(config).await?;
+            let listener = tokio::net::TcpListener::bind(bind).await?;
+            tracing::info!(%bind, "atlas serve listening");
+            axum::serve(listener, atlas::web::router(app)).await?;
+            Ok(())
+        }
+        Command::Worker => {
+            App::start(Config::from_env()?).await?;
+            tracing::info!("atlas worker ready");
+            std::future::pending().await
+        }
+    }
+}

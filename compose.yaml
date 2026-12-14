@@ -1,0 +1,92 @@
+# `docker compose up` is the whole install: no .env file, nothing to edit.
+# Only the console is published, on 127.0.0.1:8080. To reach it from other
+# machines, change that line to "8080:8080".
+
+name: atlas
+
+x-atlas: &atlas
+  build: .
+  image: atlas:latest
+  restart: unless-stopped
+  volumes:
+    - secrets:/secrets:ro
+
+services:
+  # Writes every secret into the secrets volume on first run and keeps them afterwards.
+  init:
+    build: .
+    image: atlas:latest
+    command: init
+    volumes:
+      - secrets:/secrets
+
+  serve:
+    <<: *atlas
+    command: serve
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    depends_on:
+      init: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+      seaweedfs: { condition: service_started }
+      qdrant: { condition: service_started }
+      meilisearch: { condition: service_started }
+
+  postgres:
+    image: postgres:17.12
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: atlas
+      POSTGRES_DB: atlas
+      POSTGRES_PASSWORD_FILE: /secrets/postgres_password
+    volumes:
+      - secrets:/secrets:ro
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "atlas"]
+      interval: 2s
+      retries: 30
+    depends_on:
+      init: { condition: service_completed_successfully }
+
+  # Starts only after init has written its identities file: with none, SeaweedFS accepts any request.
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.57
+    restart: unless-stopped
+    command: server -dir=/data -s3 -s3.config=/secrets/s3.json
+    volumes:
+      - secrets:/secrets:ro
+      - seaweedfs:/data
+    depends_on:
+      init: { condition: service_completed_successfully }
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.3
+    restart: unless-stopped
+    volumes:
+      - qdrant:/qdrant/storage
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.60.1
+    restart: unless-stopped
+    command: ["/bin/sh", "-c", "export MEILI_MASTER_KEY=$$(cat /secrets/meili_master_key); exec /bin/meilisearch"]
+    environment:
+      MEILI_ENV: production
+      MEILI_NO_ANALYTICS: "true"
+    volumes:
+      - secrets:/secrets:ro
+      - meilisearch:/meili_data
+    depends_on:
+      init: { condition: service_completed_successfully }
+
+volumes:
+  secrets:
+  postgres:
+  seaweedfs:
+  qdrant:
+  meilisearch:

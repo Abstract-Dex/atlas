@@ -1,0 +1,40 @@
+name: CI
+
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      # No ATLAS_* variables here, so the integration tests start their own containers.
+      - run: cargo test --locked
+
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Boot with no configuration
+        run: docker compose up --build --detach --wait
+      - run: curl -fsS http://127.0.0.1:8080/healthz
+      - name: Data services are not published
+        run: |
+          for port in 5432 8333 6333 6334 7700; do
+            ! curl -s --max-time 2 "http://127.0.0.1:$port" > /dev/null || { echo "port $port is reachable"; exit 1; }
+          done
+      - name: SeaweedFS refuses unauthenticated requests
+        run: test "$(docker compose exec serve curl -s -o /dev/null -w '%{http_code}' http://seaweedfs:8333/atlas)" = 403
+      - name: Secrets survive a restart
+        run: |
+          before=$(docker compose run --rm --entrypoint cat init /secrets/app_key)
+          docker compose down
+          docker compose up --detach --wait
+          test "$(docker compose run --rm --entrypoint cat init /secrets/app_key)" = "$before"
+          curl -fsS http://127.0.0.1:8080/healthz
+      - if: failure()
+        run: docker compose logs

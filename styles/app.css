@@ -1,0 +1,3 @@
+/* Tailwind input. The standalone CLI scans templates/ and writes assets/app.css. */
+@import "tailwindcss";
+@source "../templates";

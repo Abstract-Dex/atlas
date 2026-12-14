@@ -1,0 +1,14 @@
+//! Atlas: a self-hosted document AI platform in one binary.
+//!
+//! The binary runs as `atlas serve` (API, console, Harness), `atlas worker`
+//! (ingestion) or `atlas init` (secrets). This library holds everything they
+//! share, so the integration tests can drive the same code.
+
+pub mod app;
+pub mod config;
+pub mod db;
+pub mod init;
+pub mod meili;
+pub mod qdrant;
+pub mod storage;
+pub mod web;
