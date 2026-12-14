@@ -47,3 +47,8 @@ uuid = { version = "1", features = ["v4", "serde"] }
 dotenvy = "0.15"
 reqwest = { version = "0.13", default-features = false, features = ["cookies", "form", "json", "multipart", "rustls"] }
 testcontainers = { version = "0.29", features = ["blocking"] }
+
+# Dependencies build without debug info, which keeps target/ far smaller.
+# Atlas's own code keeps full debug info and backtraces.
+[profile.dev.package."*"]
+debug = false
