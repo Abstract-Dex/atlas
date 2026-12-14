@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO catalog_models\n                 (id, name, prompt_price, completion_price, context_length, tools, vision, expiration_date, listed, fetched_at)\n             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, now())\n             ON CONFLICT (id) DO UPDATE SET\n                 name = $2, prompt_price = $3, completion_price = $4, context_length = $5, tools = $6,\n                 vision = $7, expiration_date = $8, listed = true, fetched_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Float8",
+        "Float8",
+        "Int4",
+        "Bool",
+        "Bool",
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "330d8d693ad3378affe69459e8f3f46c056ea94cf0f472af4b7171f384e33a9b"
+}

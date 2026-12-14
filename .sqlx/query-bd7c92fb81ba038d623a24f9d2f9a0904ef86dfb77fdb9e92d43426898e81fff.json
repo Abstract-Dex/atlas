@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM pool_models WHERE workspace_id = $1 AND model_id <> ALL($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bd7c92fb81ba038d623a24f9d2f9a0904ef86dfb77fdb9e92d43426898e81fff"
+}

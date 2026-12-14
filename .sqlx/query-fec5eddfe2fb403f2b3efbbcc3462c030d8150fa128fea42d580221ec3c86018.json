@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE pool_models SET tier_pin = $3 WHERE workspace_id = $1 AND model_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fec5eddfe2fb403f2b3efbbcc3462c030d8150fa128fea42d580221ec3c86018"
+}

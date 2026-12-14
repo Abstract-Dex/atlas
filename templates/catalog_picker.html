@@ -1,0 +1,23 @@
+{# The catalog as a searchable list of checkboxes named "models". Needs `catalog` in context. #}
+<div class="mt-2 rounded border border-slate-200">
+  <input type="search" placeholder="Search {{ catalog.len() }} models" oninput="filterCatalog(this)"
+         class="w-full border-b border-slate-200 px-3 py-2 text-sm">
+  <ul class="max-h-80 overflow-y-auto text-sm">
+    {% for row in catalog %}
+    <li data-model="{{ row.model.id|lower }} {{ row.model.name|lower }}">
+      <label class="flex items-center gap-3 px-3 py-2 hover:bg-slate-50">
+        <input type="checkbox" name="models" value="{{ row.model.id }}" {% if row.selected %}checked{% endif %}>
+        <span class="flex-1"><span class="font-medium">{{ row.model.name }}</span> <code class="text-xs text-slate-500">{{ row.model.id }}</code></span>
+        {% include "model_badges.html" %}
+      </label>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if catalog.is_empty() %}<p class="p-3 text-sm text-slate-600">The catalog is empty. Use Refresh models to fetch it from OpenRouter.</p>{% endif %}
+</div>
+<script>
+  function filterCatalog(input) {
+    const q = input.value.toLowerCase();
+    for (const row of document.querySelectorAll("[data-model]")) row.hidden = !row.dataset.model.includes(q);
+  }
+</script>

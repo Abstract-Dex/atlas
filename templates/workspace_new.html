@@ -2,19 +2,29 @@
 {% import "macros.html" as m %}
 {% block title %}New workspace · Atlas{% endblock %}
 {% block body %}
-<main class="mx-auto mt-24 max-w-md rounded-lg bg-white p-8 shadow">
+<main class="mx-auto my-16 max-w-2xl rounded-lg bg-white p-8 shadow">
   <h1 class="text-xl font-semibold">{% if first %}Create your first workspace{% else %}New workspace{% endif %}</h1>
   <p class="mt-2 text-sm text-slate-600">A workspace keeps its own documents, OpenRouter key, models and usage. Nothing is shared between workspaces.</p>
   {% call m::error_box(error) %}{% endcall %}
-  <form method="post" action="/workspaces">
+  <form method="post" action="/workspaces" id="new-workspace">
     <label class="mt-6 block text-sm font-medium">Name
       <input name="name" required class="mt-1 block w-full rounded border border-slate-300 px-3 py-2">
     </label>
     <label class="mt-4 block text-sm font-medium">OpenRouter key
       <input name="openrouter_key" type="password" required placeholder="sk-or-…" class="mt-1 block w-full rounded border border-slate-300 px-3 py-2">
     </label>
+    <div class="mt-6 flex items-end justify-between">
+      <div>
+        <h2 class="text-sm font-medium">Pool</h2>
+        <p class="text-sm text-slate-600">The models this workspace may use. At least one must call tools; one with vision lets figures be captioned.</p>
+      </div>
+    </div>
+    {% include "catalog_picker.html" %}
     <button class="mt-6 w-full rounded bg-slate-900 px-4 py-2 font-medium text-white">Create workspace</button>
   </form>
-  {% if !first %}<a href="/" class="mt-4 block text-center text-sm text-slate-600">Cancel</a>{% endif %}
+  <div class="mt-4 flex items-center justify-between text-sm">
+    {% include "refresh_models.html" %}
+    {% if !first %}<a href="/" class="text-slate-600">Cancel</a>{% endif %}
+  </div>
 </main>
 {% endblock %}

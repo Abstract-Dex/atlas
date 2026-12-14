@@ -1,0 +1,122 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, name, prompt_price, completion_price, context_length, tools, vision, expiration_date, listed FROM catalog_models WHERE listed ORDER BY name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog_models",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog_models",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "prompt_price",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "catalog_models",
+            "name": "prompt_price"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "completion_price",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "catalog_models",
+            "name": "completion_price"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "context_length",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "catalog_models",
+            "name": "context_length"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "tools",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "catalog_models",
+            "name": "tools"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "vision",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "catalog_models",
+            "name": "vision"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "expiration_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "catalog_models",
+            "name": "expiration_date"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "listed",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "catalog_models",
+            "name": "listed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "4aa8be3e6561557bdf32b0b0dee7c3cdc126403b59e0cc1fdd4b60a1af5f6ba2"
+}

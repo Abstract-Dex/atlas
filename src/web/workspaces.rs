@@ -5,18 +5,21 @@
 
 use askama::Template;
 use axum::{
-    Form, Router,
+    Router,
     extract::{FromRequestParts, State},
     http::{StatusCode, request::Parts},
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
 };
+use axum_extra::extract::Form;
 use serde::Deserialize;
 use uuid::Uuid;
 
 use super::{WebError, auth::SignedIn};
 use crate::{
     app::App,
+    catalog::{self, Model},
+    pool::{self, Pool, Tier},
     users::{self, User},
     workspaces::{self, Workspace},
 };
@@ -28,6 +31,20 @@ pub fn routes() -> Router<App> {
         .route("/workspaces/switch", post(switch))
         .route("/settings", get(settings))
         .route("/settings/openrouter-key", post(replace_key))
+        .route("/settings/pool", post(save_pool))
+        .route("/settings/pool/pin", post(pin))
+        .route("/catalog/refresh", post(refresh_catalog))
+}
+
+/// A catalog model in the picker, ticked if it is in the pool.
+pub struct CatalogRow {
+    pub model: Model,
+    pub selected: bool,
+}
+
+async fn catalog_rows(app: &App, selected: &[String]) -> anyhow::Result<Vec<CatalogRow>> {
+    let rows = catalog::list(&app.db).await?;
+    Ok(rows.into_iter().map(|model| CatalogRow { selected: selected.contains(&model.id), model }).collect())
 }
 
 /// The signed-in user inside their current workspace; without one, they are sent to create it.
@@ -54,8 +71,10 @@ impl FromRequestParts<App> for InWorkspace {
 #[derive(Template)]
 #[template(path = "workspace_new.html")]
 struct NewPage {
-    error: Option<&'static str>,
+    error: Option<String>,
     first: bool,
+    catalog: Vec<CatalogRow>,
+    back: &'static str,
 }
 
 #[derive(Template)]
@@ -63,13 +82,36 @@ struct NewPage {
 struct SettingsPage {
     shell: InWorkspace,
     key_hint: String,
-    error: Option<&'static str>,
+    error: Option<String>,
+    pool: Pool,
+    catalog: Vec<CatalogRow>,
+    tiers: [Tier; 3],
+    back: &'static str,
 }
 
 #[derive(Deserialize)]
 struct NewWorkspace {
     name: String,
     openrouter_key: String,
+    #[serde(default)]
+    models: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct PoolForm {
+    #[serde(default)]
+    models: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct PinForm {
+    model: String,
+    tier: String,
+}
+
+#[derive(Deserialize)]
+struct Back {
+    back: String,
 }
 
 #[derive(Deserialize)]
@@ -85,26 +127,35 @@ struct NewKey {
 const KEY_REJECTED: &str = "OpenRouter rejected this key. Check it and paste it again.";
 
 async fn new_page(State(app): State<App>, signed_in: SignedIn) -> Result<Html<String>, WebError> {
+    new_workspace_page(&app, &signed_in, None, &[]).await
+}
+
+async fn new_workspace_page(app: &App, signed_in: &SignedIn, error: Option<String>, selected: &[String]) -> Result<Html<String>, WebError> {
     let first = workspaces::list(&app.db, signed_in.user.id).await?.is_empty();
-    Ok(Html(NewPage { error: None, first }.render()?))
+    let catalog = catalog_rows(app, selected).await?;
+    Ok(Html(NewPage { error, first, catalog, back: "/workspaces/new" }.render()?))
 }
 
 async fn create(State(app): State<App>, signed_in: SignedIn, Form(form): Form<NewWorkspace>) -> Result<Response, WebError> {
     let name = form.name.trim();
     let key = form.openrouter_key.trim();
-    let error = if name.is_empty() {
-        Some("Give the workspace a name.")
-    } else if !app.openrouter.key_is_valid(key).await? {
-        Some(KEY_REJECTED)
-    } else {
-        None
+    let refuse = |error: String| async {
+        let page = new_workspace_page(&app, &signed_in, Some(error), &form.models).await?;
+        Ok::<_, WebError>((StatusCode::UNPROCESSABLE_ENTITY, page).into_response())
     };
-    if let Some(error) = error {
-        let first = workspaces::list(&app.db, signed_in.user.id).await?.is_empty();
-        let page = Html(NewPage { error: Some(error), first }.render()?);
-        return Ok((StatusCode::UNPROCESSABLE_ENTITY, page).into_response());
+    if name.is_empty() {
+        return refuse("Give the workspace a name.".into()).await;
     }
-    let workspace = workspaces::create(&app.db, &app.config.app_key, signed_in.user.id, name, key).await?;
+    if !app.openrouter.key_is_valid(key).await? {
+        return refuse(KEY_REJECTED.into()).await;
+    }
+    let mut tx = app.db.begin().await?;
+    let workspace = workspaces::create(&mut tx, &app.config.app_key, signed_in.user.id, name, key).await?;
+    if let Err(refused) = pool::replace(&mut tx, workspace.id, &form.models).await? {
+        drop(tx);
+        return refuse(refused.to_string()).await;
+    }
+    tx.commit().await?;
     users::set_session_workspace(&app.db, &signed_in.token, workspace.id).await?;
     Ok(Redirect::to("/").into_response())
 }
@@ -125,15 +176,41 @@ async fn settings(State(app): State<App>, shell: InWorkspace) -> Result<Html<Str
 async fn replace_key(State(app): State<App>, shell: InWorkspace, Form(form): Form<NewKey>) -> Result<Response, WebError> {
     let key = form.openrouter_key.trim();
     if !app.openrouter.key_is_valid(key).await? {
-        let page = settings_page(&app, shell, Some(KEY_REJECTED)).await?;
+        let page = settings_page(&app, shell, Some(KEY_REJECTED.into())).await?;
         return Ok((StatusCode::UNPROCESSABLE_ENTITY, page).into_response());
     }
     workspaces::set_openrouter_key(&app.db, &app.config.app_key, shell.workspace.id, key).await?;
     Ok(Redirect::to("/settings").into_response())
 }
 
-async fn settings_page(app: &App, shell: InWorkspace, error: Option<&'static str>) -> Result<Html<String>, WebError> {
+async fn save_pool(State(app): State<App>, shell: InWorkspace, Form(form): Form<PoolForm>) -> Result<Response, WebError> {
+    let mut tx = app.db.begin().await?;
+    if let Err(refused) = pool::replace(&mut tx, shell.workspace.id, &form.models).await? {
+        drop(tx);
+        let page = settings_page(&app, shell, Some(refused.to_string())).await?;
+        return Ok((StatusCode::UNPROCESSABLE_ENTITY, page).into_response());
+    }
+    tx.commit().await?;
+    Ok(Redirect::to("/settings").into_response())
+}
+
+async fn pin(State(app): State<App>, shell: InWorkspace, Form(form): Form<PinForm>) -> Result<Redirect, WebError> {
+    pool::pin(&app.db, shell.workspace.id, &form.model, Tier::parse(&form.tier)).await?;
+    Ok(Redirect::to("/settings"))
+}
+
+/// Refreshes the catalog and returns to the page that asked.
+async fn refresh_catalog(State(app): State<App>, _: SignedIn, Form(form): Form<Back>) -> Result<Redirect, WebError> {
+    catalog::refresh(&app).await?;
+    let back = if form.back == "/workspaces/new" { "/workspaces/new" } else { "/settings" };
+    Ok(Redirect::to(back))
+}
+
+async fn settings_page(app: &App, shell: InWorkspace, error: Option<String>) -> Result<Html<String>, WebError> {
     let key = workspaces::openrouter_key(&app.db, &app.config.app_key, shell.workspace.id).await?;
     let key_hint = format!("…{}", &key[key.len().saturating_sub(4)..]);
-    Ok(Html(SettingsPage { shell, key_hint, error }.render()?))
+    let pool = Pool::load(&app.db, shell.workspace.id).await?;
+    let selected: Vec<String> = pool.models.iter().map(|m| m.model.id.clone()).collect();
+    let catalog = catalog_rows(app, &selected).await?;
+    Ok(Html(SettingsPage { shell, key_hint, error, pool, catalog, tiers: Tier::ALL, back: "/settings" }.render()?))
 }

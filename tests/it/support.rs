@@ -3,7 +3,9 @@
 //! Each test gets its own Postgres schema and its own `atlas_t…` prefix for
 //! Qdrant and Meilisearch, so tests can run in parallel on shared services.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
+
+use serde_json::Value;
 
 use atlas::{
     app::App,
@@ -21,6 +23,7 @@ use testcontainers::{
 pub struct TestApp {
     pub app: App,
     pub url: String,
+    pub openrouter: OpenRouterStub,
     services: &'static Services,
     schema: String,
 }
@@ -59,16 +62,19 @@ impl TestApp {
             openrouter_url: openrouter.url.clone(),
         };
         let app = App::start(config).await.expect("atlas boots");
+        // `atlas serve` fetches the catalog on startup.
+        atlas::catalog::refresh(&app).await.expect("catalog");
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let router = atlas::web::router(app.clone());
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-        Self { app, url, services, schema }
+        Self { app, url, openrouter, services, schema }
     }
 
     /// Creates a workspace through the console and returns its id.
     pub async fn create_workspace(&self, client: &reqwest::Client, name: &str, key: &str) -> String {
-        let form = [("name", name), ("openrouter_key", key)];
+        let mut form = vec![("name", name), ("openrouter_key", key)];
+        form.extend(POOL.iter().map(|id| ("models", *id)));
         let response = client.post(format!("{}/workspaces", self.url)).form(&form).send().await.unwrap();
         assert_eq!(location(&response), "/", "workspace {name} was not created");
         let id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM workspaces WHERE name = $1")
@@ -186,14 +192,35 @@ pub async fn signed_in(t: &TestApp) -> reqwest::Client {
     client
 }
 
+/// The pool `create_workspace` picks: one fixture model per tier.
+pub const POOL: &[&str] = &["acme/small-tools", "acme/medium-vision", "acme/large-tools"];
+
 /// OpenRouter stubbed at the HTTP boundary.
 pub struct OpenRouterStub {
     pub url: String,
+    models: Arc<Mutex<Vec<Value>>>,
 }
 
 impl OpenRouterStub {
+    /// Adds a model to the catalog the stub serves.
+    pub fn add_model(&self, model: Value) {
+        self.models.lock().unwrap().push(model);
+    }
+
+    /// Removes a model from the catalog the stub serves.
+    pub fn remove_model(&self, id: &str) {
+        self.models.lock().unwrap().retain(|m| m["id"] != id);
+    }
+
+    /// Gives a model an expiry date.
+    pub fn expire_model(&self, id: &str, date: &str) {
+        for model in self.models.lock().unwrap().iter_mut().filter(|m| m["id"] == id) {
+            model["expiration_date"] = date.into();
+        }
+    }
+
     async fn spawn() -> Self {
-        use axum::{Router, http::HeaderMap, http::StatusCode, routing::get};
+        use axum::{Json, Router, extract::State, http::HeaderMap, http::StatusCode, routing::get};
         async fn key(headers: HeaderMap) -> StatusCode {
             let bearer = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
             match bearer.strip_prefix("Bearer ") {
@@ -201,10 +228,18 @@ impl OpenRouterStub {
                 _ => StatusCode::UNAUTHORIZED,
             }
         }
-        let router = Router::new().route("/api/v1/key", get(key));
+        async fn list_models(State(models): State<Arc<Mutex<Vec<Value>>>>) -> Json<Value> {
+            Json(serde_json::json!({ "data": *models.lock().unwrap() }))
+        }
+        let fixture: Value = serde_json::from_str(include_str!("../fixtures/openrouter-models.json")).unwrap();
+        let models = Arc::new(Mutex::new(fixture["data"].as_array().unwrap().clone()));
+        let router = Router::new()
+            .route("/api/v1/key", get(key))
+            .route("/api/v1/models", get(list_models))
+            .with_state(models.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/api/v1", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-        Self { url }
+        Self { url, models }
     }
 }

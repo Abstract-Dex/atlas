@@ -1,0 +1,5 @@
+{# Badges for `row.model`: price, context, tools and vision. #}
+<span class="rounded bg-slate-100 px-2 py-0.5 text-xs">{{ row.model.price_label() }}</span>
+<span class="rounded bg-slate-100 px-2 py-0.5 text-xs">{{ row.model.context_label() }}</span>
+{% if row.model.tools %}<span class="rounded bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">tools</span>{% endif %}
+{% if row.model.vision %}<span class="rounded bg-sky-100 px-2 py-0.5 text-xs text-sky-800">vision</span>{% endif %}

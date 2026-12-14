@@ -5,7 +5,7 @@
 //! every query filters by it (ADR 0001).
 
 use anyhow::Result;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::crypto;
@@ -18,7 +18,7 @@ pub struct Workspace {
 }
 
 /// Creates a workspace with an already-validated OpenRouter key.
-pub async fn create(db: &PgPool, app_key: &[u8; 32], user_id: Uuid, name: &str, openrouter_key: &str) -> Result<Workspace> {
+pub async fn create(conn: &mut PgConnection, app_key: &[u8; 32], user_id: Uuid, name: &str, openrouter_key: &str) -> Result<Workspace> {
     let workspace = sqlx::query_as!(
         Workspace,
         "INSERT INTO workspaces (user_id, name, openrouter_key) VALUES ($1, $2, $3) RETURNING id, name",
@@ -26,7 +26,7 @@ pub async fn create(db: &PgPool, app_key: &[u8; 32], user_id: Uuid, name: &str, 
         name,
         crypto::seal(app_key, openrouter_key)
     )
-    .fetch_one(db)
+    .fetch_one(conn)
     .await?;
     Ok(workspace)
 }

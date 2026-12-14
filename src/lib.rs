@@ -5,12 +5,14 @@
 //! share, so the integration tests can drive the same code.
 
 pub mod app;
+pub mod catalog;
 pub mod config;
 pub mod crypto;
 pub mod db;
 pub mod init;
 pub mod meili;
 pub mod openrouter;
+pub mod pool;
 pub mod qdrant;
 pub mod storage;
 pub mod users;

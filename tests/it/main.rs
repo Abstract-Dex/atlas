@@ -6,5 +6,6 @@
 
 mod boot;
 mod onboarding;
+mod pool;
 mod support;
 mod workspaces;

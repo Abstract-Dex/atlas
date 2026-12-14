@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n               SELECT 1 FROM catalog_models\n               WHERE id = ANY($1) AND tools AND listed AND (expiration_date IS NULL OR expiration_date > current_date)\n           ) AS \"usable!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "usable!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "8ffcfe68ba7a9f4356e2df490e486071ba50c91245085d2574dfebc7240d2c67"
+}

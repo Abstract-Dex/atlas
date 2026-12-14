@@ -13,7 +13,7 @@ async fn new_workspace_refuses_an_invalid_key_and_encrypts_a_valid_one() {
     assert_eq!(response.status(), 422);
     assert!(response.text().await.unwrap().contains("OpenRouter rejected this key"));
 
-    let valid = [("name", "Research"), ("openrouter_key", VALID_KEY)];
+    let valid = [("name", "Research"), ("openrouter_key", VALID_KEY), ("models", "acme/small-tools")];
     let response = client.post(format!("{}/workspaces", t.url)).form(&valid).send().await.unwrap();
     assert_eq!(location(&response), "/");
     assert!(client.get(&t.url).send().await.unwrap().text().await.unwrap().contains("Research"));

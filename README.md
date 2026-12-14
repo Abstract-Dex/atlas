@@ -27,6 +27,12 @@ Only the console is published, on `127.0.0.1:8080`. To reach it from other machi
 
 `GET /healthz` returns `ok` once `atlas serve` is up. OpenRouter keys are checked against OpenRouter before they are saved, and stored encrypted with the app key.
 
+## Models
+
+Atlas fetches OpenRouter's catalog on startup and on **Refresh models**. Each workspace picks its **pool** from it: the only models its calls may use. A pool needs at least one model that can call tools; without a vision model, figures are not captioned. Routers (`openrouter/auto`) and Jev are never offered.
+
+Pool models are sorted by price into thirds, the small, medium and large **tiers**. A pin in Settings overrides the automatic tier. A request for an empty tier moves up to the next tier with a model. A model that OpenRouter removes or that passes its expiry date is shown as unavailable and is never used.
+
 ## Development
 
 Every service location can be overridden with an `ATLAS_*` variable, so `cargo run -- serve` and the tests can use services that are already running:

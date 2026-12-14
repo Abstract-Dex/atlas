@@ -1,0 +1,136 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, c.name, c.prompt_price, c.completion_price, c.context_length, c.tools, c.vision,\n                    c.expiration_date, c.listed, p.tier_pin\n             FROM pool_models p JOIN catalog_models c ON c.id = p.model_id\n             WHERE p.workspace_id = $1 ORDER BY c.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog_models",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog_models",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "prompt_price",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "catalog_models",
+            "name": "prompt_price"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "completion_price",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "catalog_models",
+            "name": "completion_price"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "context_length",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "catalog_models",
+            "name": "context_length"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "tools",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "catalog_models",
+            "name": "tools"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "vision",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "catalog_models",
+            "name": "vision"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "expiration_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "catalog_models",
+            "name": "expiration_date"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "listed",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "catalog_models",
+            "name": "listed"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "tier_pin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pool_models",
+            "name": "tier_pin"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "bbfaf57f02c4f3f4a85319229598371549524ef17e15f2a486ec688838b572d0"
+}

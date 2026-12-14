@@ -37,6 +37,9 @@ async fn main() -> Result<()> {
             let config = Config::from_env()?;
             let bind = config.bind;
             let app = App::start(config).await?;
+            if let Err(error) = atlas::catalog::refresh(&app).await {
+                tracing::warn!(error = format!("{error:#}"), "could not fetch the catalog; use Refresh models later");
+            }
             let listener = tokio::net::TcpListener::bind(bind).await?;
             tracing::info!(%bind, "atlas serve listening");
             axum::serve(listener, atlas::web::router(app)).await?;
