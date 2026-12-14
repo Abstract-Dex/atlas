@@ -5,7 +5,8 @@
 //! value can be overridden with an `ATLAS_*` environment variable, which is how
 //! development and the integration tests point Atlas at running services.
 
-use std::{net::SocketAddr, path::PathBuf};
+use std::{net::SocketAddr, path::PathBuf, time::Duration};
+
 
 use anyhow::{Context, Result, bail};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
@@ -29,6 +30,10 @@ pub struct Config {
     pub openrouter_url: String,
     /// The Jev version the Decision Gateway asks, pinned so routing stays stable.
     pub jev_model: String,
+    /// Where the local models are: docling's and the embedding model's (`.models`).
+    pub models_dir: PathBuf,
+    /// Wait before a failed job's second attempt; doubled for each later one.
+    pub job_backoff: Duration,
 }
 
 /// Location and credentials of the S3 object store.
@@ -75,6 +80,8 @@ impl Config {
             assets_dir: var("ATLAS_ASSETS_DIR").unwrap_or("assets".into()).into(),
             openrouter_url: var("ATLAS_OPENROUTER_URL").unwrap_or("https://openrouter.ai/api/v1".into()),
             jev_model: var("ATLAS_JEV_MODEL").unwrap_or("typesafe/jev-1.14".into()),
+            models_dir: var("ATLAS_MODELS_DIR").unwrap_or(".models".into()).into(),
+            job_backoff: Duration::from_secs(var("ATLAS_JOB_BACKOFF_SECS").map_or(Ok(10), |s| s.parse()).context("ATLAS_JOB_BACKOFF_SECS")?),
         })
     }
 }

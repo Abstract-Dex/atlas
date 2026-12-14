@@ -46,8 +46,11 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Command::Worker => {
-            App::start(Config::from_env()?).await?;
-            tracing::info!("atlas worker ready");
+            let app = App::start(Config::from_env()?).await?;
+            let converter = std::sync::Arc::new(atlas::converter::Converter::new(&app.config.models_dir)?);
+            let loops = std::thread::available_parallelism().map_or(1, |n| n.get());
+            atlas::worker::spawn(app, converter, loops);
+            tracing::info!(loops, "atlas worker claiming jobs");
             std::future::pending().await
         }
     }

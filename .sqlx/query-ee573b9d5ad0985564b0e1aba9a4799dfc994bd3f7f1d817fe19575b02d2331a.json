@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE documents SET stage = 'uploaded', stage_started_at = now(), timings = '{}', error = NULL\n         WHERE id = $1 AND workspace_id = $2 AND stage = 'failed'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ee573b9d5ad0985564b0e1aba9a4799dfc994bd3f7f1d817fe19575b02d2331a"
+}

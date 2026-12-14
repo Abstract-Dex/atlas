@@ -15,6 +15,13 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked && cp target/release/atlas /usr/local/bin/atlas
 RUN tailwindcss --input styles/app.css --output assets/app.css --minify
 
+# The models run locally, so the image needs no network access to model hubs.
+FROM debian:trixie-slim AS models
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY scripts/fetch-models.sh scripts/
+RUN scripts/fetch-models.sh
+
 FROM debian:trixie-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl \
@@ -23,7 +30,9 @@ RUN apt-get update \
  && mkdir /secrets && chown atlas /secrets
 COPY --from=build /usr/local/bin/atlas /usr/local/bin/atlas
 COPY --from=build /src/assets /app/assets
-ENV ATLAS_ASSETS_DIR=/app/assets
+COPY --from=models /app/.models /app/.models
+WORKDIR /app
+ENV ATLAS_ASSETS_DIR=/app/assets ATLAS_MODELS_DIR=/app/.models DOCLING_RS_MODELS_DIR=/app/.models
 USER atlas
 EXPOSE 8080
 ENTRYPOINT ["atlas"]

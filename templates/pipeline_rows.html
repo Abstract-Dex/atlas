@@ -1,0 +1,29 @@
+<p class="text-sm text-slate-600">Queue depth: <span data-queue-depth>{{ queue_depth }}</span></p>
+<table class="mt-3 w-full rounded-lg bg-white text-sm shadow">
+  <thead class="text-left text-slate-500">
+    <tr><th class="p-3">Document</th><th>Stage</th><th>Pages</th><th>Passages</th><th>Durations</th><th></th></tr>
+  </thead>
+  <tbody>
+    {% for document in documents %}
+    <tr id="document-{{ document.id }}" class="border-t border-slate-100 align-top">
+      <td class="p-3">{{ document.filename }}</td>
+      <td class="py-3" data-stage="{{ document.stage }}">
+        {{ document.stage }}
+        {% if let Some(error) = document.error %}<p class="mt-1 text-xs text-red-700">{{ error }}</p>{% endif %}
+      </td>
+      <td class="py-3">{% if let Some(n) = document.page_count %}{{ n }}{% endif %}</td>
+      <td class="py-3">{% if let Some(n) = document.passage_count %}{{ n }}{% endif %}</td>
+      <td class="py-3 text-xs text-slate-600">
+        {% for (stage, ms) in document.durations() %}{{ stage }} {{ ms }} ms{% if !loop.last %} · {% endif %}{% endfor %}
+      </td>
+      <td class="py-3 pr-3 text-right">
+        {% if document.stage == "failed" %}
+        <form method="post" action="/documents/{{ document.id }}/retry"><button class="rounded border border-slate-300 px-3 py-1">Retry</button></form>
+        {% endif %}
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6" class="p-3 text-slate-500">No documents yet. Upload a PDF to start.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>

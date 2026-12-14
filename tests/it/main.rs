@@ -6,10 +6,13 @@
 
 mod boot;
 mod chat;
+mod converter;
 mod fallback;
 mod gateway;
+mod jobs;
 mod monthly_cap;
 mod onboarding;
+mod pipeline;
 mod pool;
 mod routing;
 mod stub;

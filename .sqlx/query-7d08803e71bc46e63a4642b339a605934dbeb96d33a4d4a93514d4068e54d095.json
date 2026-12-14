@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE documents SET\n            timings = CASE WHEN stage IN ('failed', $2) THEN timings\n                      ELSE timings || jsonb_build_object(stage, (extract(epoch FROM now() - stage_started_at) * 1000)::bigint) END,\n            stage = $2, stage_started_at = now(), error = $3\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7d08803e71bc46e63a4642b339a605934dbeb96d33a4d4a93514d4068e54d095"
+}

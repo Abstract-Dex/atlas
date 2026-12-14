@@ -14,6 +14,7 @@ jobs:
       - name: Only the Decision Gateway calls a model
         run: "! grep -rnE 'OpenAIConfig|chat/completions|rig_core::providers' src --include='*.rs' | grep -v '^src/gateway/'"
       - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: scripts/fetch-models.sh
       # No ATLAS_* variables here, so the integration tests start their own containers.
       - run: cargo test --locked
 

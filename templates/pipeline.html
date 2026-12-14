@@ -1,0 +1,24 @@
+{% extends "layout.html" %}
+{% import "macros.html" as m %}
+{% block title %}Pipeline · {{ shell.workspace.name }} · Atlas{% endblock %}
+{% block main %}
+<h1 class="text-xl font-semibold">Pipeline</h1>
+{% call m::error_box(error) %}{% endcall %}
+
+<form method="post" action="/documents" enctype="multipart/form-data" class="mt-6 flex items-center gap-3 rounded-lg bg-white p-6 shadow">
+  <input type="file" name="file" accept="application/pdf,.pdf" required class="text-sm">
+  <button class="rounded bg-slate-900 px-4 py-2 text-white">Upload</button>
+  <span class="text-sm text-slate-500">PDF, up to 100 MB</span>
+</form>
+
+<section id="pipeline-rows" class="mt-6">
+  {{ rows|safe }}
+</section>
+<script>
+  // Stages move while the worker runs; refresh the rows every two seconds.
+  setInterval(async () => {
+    const response = await fetch("/pipeline/rows");
+    if (response.ok) document.getElementById("pipeline-rows").innerHTML = await response.text();
+  }, 2000);
+</script>
+{% endblock %}

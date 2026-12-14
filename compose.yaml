@@ -37,6 +37,13 @@ services:
       qdrant: { condition: service_started }
       meilisearch: { condition: service_started }
 
+  worker:
+    <<: *atlas
+    command: worker
+    depends_on:
+      init: { condition: service_completed_successfully }
+      serve: { condition: service_healthy }
+
   postgres:
     image: postgres:17.12
     restart: unless-stopped

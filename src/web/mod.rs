@@ -5,6 +5,7 @@
 
 mod auth;
 mod chat;
+mod documents;
 mod workspaces;
 
 use askama::Template;
@@ -28,6 +29,7 @@ pub fn router(app: App) -> Router {
         .merge(auth::routes())
         .merge(workspaces::routes())
         .merge(chat::routes())
+        .merge(documents::routes())
         .nest_service("/assets", ServeDir::new(&app.config.assets_dir))
         .layer(TraceLayer::new_for_http())
         .with_state(app)

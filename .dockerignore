@@ -4,3 +4,4 @@ target
 .env.dev
 .scratch
 assets/app.css
+.models

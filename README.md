@@ -20,7 +20,8 @@ Only the console is published, on `127.0.0.1:8080`. To reach it from other machi
 | --- | --- |
 | `init` | One-shot: writes the Postgres password, S3 keys and SeaweedFS identities, Meilisearch master key and app encryption key |
 | `serve` | `atlas serve`: the API and the console. Runs migrations and creates the bucket, Qdrant collection and Meilisearch indexes on every boot |
-| `postgres` | Postgres 17: every relational record |
+| `worker` | `atlas worker`: ingestion. Claims jobs from Postgres, one loop per CPU core |
+| `postgres` | Postgres 17: every relational record, and the job queue |
 | `seaweedfs` | Original files over S3. Starts only after its identities file exists |
 | `qdrant` | Passage vectors and BM25 for answering |
 | `meilisearch` | People's search over passages and documents |
@@ -43,6 +44,16 @@ Each workspace can set a **monthly cap** in Settings; a new workspace has none. 
 
 The Chat tab streams the writer's answer. Each reply shows a label with the model, the routing reason, tokens and cost.
 
+## Documents and the Pipeline tab
+
+Upload PDFs of up to 100 MB in the **Pipeline** tab. A **document** is identified by its content, so uploading the same file again returns the existing document. The original is stored in SeaweedFS under the workspace id, and a job is queued in Postgres. Every `atlas worker` loop claims jobs with `FOR UPDATE SKIP LOCKED`, so no two loops ever take the same job, however many workers run.
+
+The worker converts the PDF with docling.rs into pages, text items and figures, each anchored to regions (a page and a box on it). It then cuts the text into **passages** with docling's HybridChunker, counting tokens with multilingual-e5-small's tokenizer and a 512-token window. Each passage keeps the regions of the items it came from, so a passage that crosses a page break has a region on each page. Figure crops are stored beside the original.
+
+The Pipeline tab refreshes every two seconds. It shows each document's stage (uploaded, converting, chunking, chunked), the time spent in each stage, page and passage counts, the queue depth and any error. A job gets three attempts with backoff (`ATLAS_JOB_BACKOFF_SECS`, 10 s by default, doubled per attempt). After that it is marked failed and offers **Retry**.
+
+docling's models (layout, OCR, TableFormer) and the e5 tokenizer are baked into the image by `scripts/fetch-models.sh`, which pins every file by its SHA-256. All docling crates are pinned to one exact version.
+
 ## Development
 
 Every service location can be overridden with an `ATLAS_*` variable, so `cargo run -- serve` and the tests can use services that are already running:
@@ -57,10 +68,12 @@ Every service location can be overridden with an `ATLAS_*` variable, so `cargo r
 | `ATLAS_APP_KEY` | from the secrets volume (32 bytes, base64) |
 | `ATLAS_OPENROUTER_URL` | `https://openrouter.ai/api/v1` |
 | `ATLAS_JEV_MODEL` | `typesafe/jev-1.14` |
+| `ATLAS_MODELS_DIR` | `.models` (`/app/.models` in the image) |
+| `ATLAS_JOB_BACKOFF_SECS` | `10` |
 | `ATLAS_PREFIX` | `atlas`: the prefix of every collection and index |
 | `ATLAS_BIND` | `0.0.0.0:8080` |
 
-`cargo test` runs the integration tests. If a `.env.dev` file sets the variables above, they use those services, creating only `atlas_*` collections and indexes. Otherwise they start their own containers with testcontainers.
+Run `scripts/fetch-models.sh` once from the repository root; it downloads the local models (about 360 MB) into `.models/`. `cargo test` runs the integration tests. If a `.env.dev` file sets the variables above, they use those services, creating only `atlas_*` collections and indexes. Otherwise they start their own containers with testcontainers.
 
 SQL is checked at compile time against `.sqlx/`. After changing a query or migration, run `cargo sqlx prepare -- --all-targets` against a migrated database.
 

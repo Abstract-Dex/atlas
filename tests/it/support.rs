@@ -60,6 +60,8 @@ impl TestApp {
             assets_dir: "assets".into(),
             openrouter_url: openrouter.url.clone(),
             jev_model: "typesafe/jev-1.14".into(),
+            models_dir: ".models".into(),
+            job_backoff: std::time::Duration::ZERO,
         };
         let app = App::start(config).await.expect("atlas boots");
         // `atlas serve` fetches the catalog on startup.
@@ -85,8 +87,18 @@ impl TestApp {
         id.to_string()
     }
 
-    /// Removes this test's schema, collection and indexes.
+    /// Starts worker loops for this app, as `atlas worker` does.
+    pub fn start_worker(&self, loops: usize) {
+        let converter = atlas::converter::Converter::new(".models".as_ref()).expect("run scripts/fetch-models.sh");
+        atlas::worker::spawn(self.app.clone(), std::sync::Arc::new(converter), loops);
+    }
+
+    /// Removes this test's schema, objects, collection and indexes.
     pub async fn cleanup(self) {
+        let workspaces: Vec<uuid::Uuid> = sqlx::query_scalar("SELECT id FROM workspaces").fetch_all(&self.app.db).await.unwrap();
+        for workspace in workspaces {
+            self.app.storage.delete_prefix(&format!("{workspace}/")).await.unwrap();
+        }
         let mut conn = sqlx::PgConnection::connect(&self.services.database_url).await.unwrap();
         sqlx::query(AssertSqlSafe(format!("DROP SCHEMA {} CASCADE", self.schema))).execute(&mut conn).await.unwrap();
         self.app.passages.client().delete_collection(self.app.passages.collection()).await.unwrap();
