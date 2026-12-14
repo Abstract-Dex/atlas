@@ -18,8 +18,12 @@ jobs:
       # No ATLAS_* variables here, so the integration tests start their own containers.
       - run: cargo test --locked
 
+  # The image is built natively on each architecture, with every model baked in.
   compose:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - name: Boot with no configuration

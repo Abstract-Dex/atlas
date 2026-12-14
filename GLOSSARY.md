@@ -26,6 +26,10 @@ _Avoid_: Chunk, snippet, segment
 An image region of a document, anchored to a page, with a generated caption that makes it searchable and citable.
 _Avoid_: Image, picture
 
+**Generation**:
+One complete build of a document's passages and figures. Only the live generation is searched and read; re-ingest builds the next one beside it, then swaps it in.
+_Avoid_: Version, revision, snapshot
+
 **Evidence**:
 A passage, figure or web source, with its text, that a tool returned while answering one question. All the evidence gathered for one answer is its evidence set.
 _Avoid_: Context, results, retrieved chunks
@@ -87,7 +91,7 @@ The nested record of a turn's steps, each agent run and tool call with its routi
 _Avoid_: Log, timeline, activity
 
 **Agent run**:
-One run of one agent (orchestrator, knowledge agent, writer or summarizer) within a turn, with its own routing decision; the ledger records which agent run each model call served.
+One run of one agent (orchestrator, knowledge agent, web research agent, writer or summarizer) within a turn, with its own routing decision; the ledger records which agent run each model call served.
 _Avoid_: Invocation, session
 
 **Step**:

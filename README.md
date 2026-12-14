@@ -4,6 +4,25 @@ A self-hosted document AI platform. Upload documents, search them, and chat with
 
 Atlas is one Rust binary beside Postgres, SeaweedFS, Qdrant and Meilisearch. Models come only from OpenRouter.
 
+```mermaid
+flowchart LR
+  people[People, in the console] --> serve
+  apps[Other apps, with an API key] -->|/v1/chat/completions, /v1/search| serve
+  subgraph binary[The atlas binary]
+    serve[atlas serve: console, API, Harness]
+    worker[atlas worker: ingestion]
+    gateway[Decision Gateway]
+    serve --> gateway
+    worker --> gateway
+  end
+  gateway -->|Jev, then pool models| openrouter[(OpenRouter)]
+  serve -.->|web research, when on| brave[(Brave Search)]
+  serve & worker --> postgres[(Postgres: records, job queue, ledger)]
+  serve & worker --> seaweedfs[(SeaweedFS: originals, figure crops)]
+  serve & worker --> qdrant[(Qdrant: dense + BM25 for answering)]
+  serve & worker --> meili[(Meilisearch: people's search)]
+```
+
 ## Quick start
 
 ```sh
@@ -92,7 +111,7 @@ The **Knowledge** tab lists the workspace's documents, filtered by status (proce
 
 Each search hit opens the **viewer** (`/documents/{id}/view?passage=…`), which draws the original PDF with PDF.js and opens it at the passage's first page with every region of the passage highlighted, including the part of a passage that runs on to the next page. Regions are stored as fractions of the page measured from its top-left corner, whichever corner the PDF measures from, so highlights line up at any zoom. The viewer and the original it draws (`/documents/{id}/original`) only serve documents of the current workspace. PDF.js is vendored under `assets/vendor/pdfjs/` (v6.5.438, Apache-2.0), so nothing loads from a CDN.
 
-`GET /v1/search?q=…&limit=…` runs the same search for the current workspace and returns JSON: `{"query", "documents": [{"document_id", "filename", "passages": [{"id", "page", "regions", "text", "highlight"}]}]}`. `highlight` is the passage text cropped around the matches, HTML-escaped, with matched words in `<mark>`. Every search is filtered by workspace.
+`GET /v1/search?q=…&limit=…` runs the same search for the current workspace and returns JSON: `{"query", "documents": [{"document_id", "filename", "passages": [{"id", "kind", "page", "regions", "text", "highlight"}]}]}`, where `kind` is `passage` or `figure`. `highlight` is the passage text cropped around the matches, HTML-escaped, with matched words in `<mark>`. Every search is filtered by workspace.
 
 ## The Usage and Routing tabs
 
