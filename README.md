@@ -10,7 +10,7 @@ Atlas is one Rust binary beside Postgres, SeaweedFS, Qdrant and Meilisearch. Mod
 docker compose up
 ```
 
-Then open <http://localhost:8080> and create your user: an install has exactly one, with no roles. There is no `.env` file and nothing to edit: on first run, `atlas init` generates every secret into a Docker volume and keeps it for later runs.
+Then open <http://localhost:8080>, create your user (an install has exactly one, with no roles), and create a workspace with a name and an OpenRouter key. Each workspace keeps its own key, documents, models and usage; switch between them from the header. There is no `.env` file and nothing to edit: on first run, `atlas init` generates every secret into a Docker volume and keeps it for later runs.
 
 Only the console is published, on `127.0.0.1:8080`. To reach it from other machines, change the `serve` port line in `compose.yaml` to `"8080:8080"`.
 
@@ -25,7 +25,7 @@ Only the console is published, on `127.0.0.1:8080`. To reach it from other machi
 | `qdrant` | Passage vectors and BM25 for answering |
 | `meilisearch` | People's search over passages and documents |
 
-`GET /healthz` returns `ok` once `atlas serve` is up.
+`GET /healthz` returns `ok` once `atlas serve` is up. OpenRouter keys are checked against OpenRouter before they are saved, and stored encrypted with the app key.
 
 ## Development
 
@@ -39,6 +39,7 @@ Every service location can be overridden with an `ATLAS_*` variable, so `cargo r
 | `ATLAS_QDRANT_URL`, `ATLAS_QDRANT_API_KEY` | `http://qdrant:6334`, none |
 | `ATLAS_MEILI_URL`, `ATLAS_MEILI_KEY` | `http://meilisearch:7700`, from the secrets volume |
 | `ATLAS_APP_KEY` | from the secrets volume (32 bytes, base64) |
+| `ATLAS_OPENROUTER_URL` | `https://openrouter.ai/api/v1` |
 | `ATLAS_PREFIX` | `atlas`: the prefix of every collection and index |
 | `ATLAS_BIND` | `0.0.0.0:8080` |
 

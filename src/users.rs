@@ -69,17 +69,31 @@ pub async fn start_session(db: &PgPool, user: &User) -> Result<String> {
     Ok(token)
 }
 
-/// The user a session token belongs to, if the session is still live.
-pub async fn session_user(db: &PgPool, token: &str) -> Result<Option<User>> {
-    let user = sqlx::query_as!(
-        User,
-        "SELECT u.id, u.name FROM sessions s JOIN users u ON u.id = s.user_id
+/// A live session: who is signed in and which workspace they are looking at.
+#[derive(Clone, Debug)]
+pub struct Session {
+    pub user: User,
+    pub workspace_id: Option<Uuid>,
+}
+
+/// The session a token belongs to, if it is still live.
+pub async fn session(db: &PgPool, token: &str) -> Result<Option<Session>> {
+    let row = sqlx::query!(
+        "SELECT u.id, u.name, s.workspace_id FROM sessions s JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = $1 AND s.created_at > now() - interval '30 days'",
         token_hash(token)
     )
     .fetch_optional(db)
     .await?;
-    Ok(user)
+    Ok(row.map(|r| Session { user: User { id: r.id, name: r.name }, workspace_id: r.workspace_id }))
+}
+
+/// Points the session at another workspace.
+pub async fn set_session_workspace(db: &PgPool, token: &str, workspace_id: Uuid) -> Result<()> {
+    sqlx::query!("UPDATE sessions SET workspace_id = $2 WHERE token_hash = $1", token_hash(token), workspace_id)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 /// Ends a session.

@@ -22,7 +22,7 @@ async fn onboarding_creates_the_only_user_once() {
     let form = [("name", NAME), ("password", PASSWORD)];
     let response = client.post(format!("{}/onboarding", t.url)).form(&form).send().await.unwrap();
     assert_eq!(location(&response), "/");
-    assert_eq!(client.get(&t.url).send().await.unwrap().status(), 200);
+    assert_eq!(location(&client.get(&t.url).send().await.unwrap()), "/workspaces/new", "signed in");
 
     let stranger = browser();
     let response = stranger.get(format!("{}/onboarding", t.url)).send().await.unwrap();
@@ -50,7 +50,7 @@ async fn sign_in_refuses_a_wrong_password_and_sign_out_ends_the_session() {
     let right = [("name", NAME), ("password", PASSWORD)];
     let response = client.post(format!("{}/signin", t.url)).form(&right).send().await.unwrap();
     assert_eq!(location(&response), "/");
-    assert_eq!(client.get(&t.url).send().await.unwrap().status(), 200);
+    assert_eq!(location(&client.get(&t.url).send().await.unwrap()), "/workspaces/new", "signed in");
 
     let response = client.post(format!("{}/signout", t.url)).send().await.unwrap();
     assert_eq!(location(&response), "/signin");

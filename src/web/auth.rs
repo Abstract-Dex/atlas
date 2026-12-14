@@ -33,8 +33,12 @@ pub fn routes() -> Router<App> {
         .route("/signout", post(sign_out))
 }
 
-/// The signed-in user; any other request is redirected to sign-in or onboarding.
-pub struct SignedIn(pub User);
+/// The signed-in user and their session; any other request is redirected to sign-in or onboarding.
+pub struct SignedIn {
+    pub user: User,
+    pub token: String,
+    pub workspace_id: Option<uuid::Uuid>,
+}
 
 impl FromRequestParts<App> for SignedIn {
     type Rejection = Response;
@@ -42,8 +46,11 @@ impl FromRequestParts<App> for SignedIn {
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, Response> {
         let jar = CookieJar::from_headers(&parts.headers);
         if let Some(cookie) = jar.get(SESSION_COOKIE) {
-            match users::session_user(&app.db, cookie.value()).await {
-                Ok(Some(user)) => return Ok(Self(user)),
+            match users::session(&app.db, cookie.value()).await {
+                Ok(Some(session)) => {
+                    let token = cookie.value().to_string();
+                    return Ok(Self { user: session.user, token, workspace_id: session.workspace_id });
+                }
                 Ok(None) => {}
                 Err(error) => return Err(WebError::from(error).into_response()),
             }

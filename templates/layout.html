@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block body %}
+<header class="flex items-center gap-6 border-b border-slate-200 bg-white px-6 py-3 text-sm">
+  <a href="/" class="text-base font-semibold">Atlas</a>
+  <form method="post" action="/workspaces/switch" class="flex items-center gap-2">
+    <label for="workspace" class="sr-only">Workspace</label>
+    <select id="workspace" name="id" onchange="this.form.submit()" class="rounded border border-slate-300 px-2 py-1">
+      {% for w in shell.workspaces %}
+      <option value="{{ w.id }}" {% if w.id == shell.workspace.id %}selected{% endif %}>{{ w.name }}</option>
+      {% endfor %}
+    </select>
+    <noscript><button class="rounded border border-slate-300 px-2 py-1">Switch</button></noscript>
+    <a href="/workspaces/new" class="text-slate-600 hover:text-slate-900">New workspace</a>
+  </form>
+  <nav class="flex gap-4 text-slate-600">
+    {% block nav %}
+    <a href="/settings" class="hover:text-slate-900">Settings</a>
+    {% endblock %}
+  </nav>
+  <form method="post" action="/signout" class="ml-auto flex items-center gap-3 text-slate-600">
+    <span>{{ shell.user.name }}</span>
+    <button class="rounded border border-slate-300 px-3 py-1">Sign out</button>
+  </form>
+</header>
+<main class="mx-auto max-w-5xl p-8">
+  {% block main %}{% endblock %}
+</main>
+{% endblock %}

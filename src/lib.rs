@@ -6,10 +6,13 @@
 
 pub mod app;
 pub mod config;
+pub mod crypto;
 pub mod db;
 pub mod init;
 pub mod meili;
+pub mod openrouter;
 pub mod qdrant;
 pub mod storage;
 pub mod users;
 pub mod web;
+pub mod workspaces;

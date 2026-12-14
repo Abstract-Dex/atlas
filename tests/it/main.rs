@@ -7,3 +7,4 @@
 mod boot;
 mod onboarding;
 mod support;
+mod workspaces;

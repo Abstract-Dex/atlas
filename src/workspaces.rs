@@ -1,0 +1,60 @@
+//! Workspaces: the boundary that owns documents, keys, pool, settings and usage.
+//!
+//! Every workspace belongs to the one user and holds its own OpenRouter key,
+//! sealed with the app key. Every workspace-owned record carries its id, and
+//! every query filters by it (ADR 0001).
+
+use anyhow::Result;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::crypto;
+
+/// A workspace as the console lists it.
+#[derive(Clone, Debug)]
+pub struct Workspace {
+    pub id: Uuid,
+    pub name: String,
+}
+
+/// Creates a workspace with an already-validated OpenRouter key.
+pub async fn create(db: &PgPool, app_key: &[u8; 32], user_id: Uuid, name: &str, openrouter_key: &str) -> Result<Workspace> {
+    let workspace = sqlx::query_as!(
+        Workspace,
+        "INSERT INTO workspaces (user_id, name, openrouter_key) VALUES ($1, $2, $3) RETURNING id, name",
+        user_id,
+        name,
+        crypto::seal(app_key, openrouter_key)
+    )
+    .fetch_one(db)
+    .await?;
+    Ok(workspace)
+}
+
+/// The user's workspaces, newest first.
+pub async fn list(db: &PgPool, user_id: Uuid) -> Result<Vec<Workspace>> {
+    let workspaces = sqlx::query_as!(
+        Workspace,
+        "SELECT id, name FROM workspaces WHERE user_id = $1 ORDER BY created_at DESC, id",
+        user_id
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(workspaces)
+}
+
+/// The workspace's OpenRouter key, decrypted.
+pub async fn openrouter_key(db: &PgPool, app_key: &[u8; 32], workspace_id: Uuid) -> Result<String> {
+    let sealed = sqlx::query_scalar!("SELECT openrouter_key FROM workspaces WHERE id = $1", workspace_id)
+        .fetch_one(db)
+        .await?;
+    crypto::open(app_key, &sealed)
+}
+
+/// Replaces the workspace's OpenRouter key with an already-validated one.
+pub async fn set_openrouter_key(db: &PgPool, app_key: &[u8; 32], workspace_id: Uuid, key: &str) -> Result<()> {
+    sqlx::query!("UPDATE workspaces SET openrouter_key = $2 WHERE id = $1", workspace_id, crypto::seal(app_key, key))
+        .execute(db)
+        .await?;
+    Ok(())
+}

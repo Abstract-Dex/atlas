@@ -25,6 +25,8 @@ pub struct Config {
     /// Key that encrypts stored secrets such as OpenRouter keys.
     pub app_key: [u8; 32],
     pub assets_dir: PathBuf,
+    /// OpenRouter's API base URL; tests point it at a stub.
+    pub openrouter_url: String,
 }
 
 /// Location and credentials of the S3 object store.
@@ -69,6 +71,7 @@ impl Config {
             prefix: var("ATLAS_PREFIX").unwrap_or("atlas".into()),
             app_key: decode_app_key(&app_key)?,
             assets_dir: var("ATLAS_ASSETS_DIR").unwrap_or("assets".into()).into(),
+            openrouter_url: var("ATLAS_OPENROUTER_URL").unwrap_or("https://openrouter.ai/api/v1".into()),
         })
     }
 }

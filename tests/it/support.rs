@@ -44,6 +44,7 @@ impl TestApp {
         let mut conn = sqlx::PgConnection::connect(&services.database_url).await.expect("postgres");
         sqlx::query(AssertSqlSafe(format!("CREATE SCHEMA {schema}"))).execute(&mut conn).await.expect("create schema");
         let sep = if services.database_url.contains('?') { '&' } else { '?' };
+        let openrouter = OpenRouterStub::spawn().await;
         let config = Config {
             bind: "127.0.0.1:0".parse().unwrap(),
             database_url: format!("{}{sep}options=-c%20search_path%3D{schema}", services.database_url),
@@ -55,6 +56,7 @@ impl TestApp {
             prefix: schema.clone(),
             app_key: rand::random(),
             assets_dir: "assets".into(),
+            openrouter_url: openrouter.url.clone(),
         };
         let app = App::start(config).await.expect("atlas boots");
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -62,6 +64,19 @@ impl TestApp {
         let router = atlas::web::router(app.clone());
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         Self { app, url, services, schema }
+    }
+
+    /// Creates a workspace through the console and returns its id.
+    pub async fn create_workspace(&self, client: &reqwest::Client, name: &str, key: &str) -> String {
+        let form = [("name", name), ("openrouter_key", key)];
+        let response = client.post(format!("{}/workspaces", self.url)).form(&form).send().await.unwrap();
+        assert_eq!(location(&response), "/", "workspace {name} was not created");
+        let id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM workspaces WHERE name = $1")
+            .bind(name)
+            .fetch_one(&self.app.db)
+            .await
+            .unwrap();
+        id.to_string()
     }
 
     /// Removes this test's schema, collection and indexes.
@@ -157,4 +172,39 @@ pub fn browser() -> reqwest::Client {
 pub fn location(response: &reqwest::Response) -> &str {
     assert!(response.status().is_redirection(), "expected a redirect, got {}", response.status());
     response.headers()["location"].to_str().unwrap()
+}
+
+/// A key the OpenRouter stub accepts; any key starting with it is valid too.
+pub const VALID_KEY: &str = "sk-or-v1-valid";
+
+/// Onboards the user and returns a browser signed in as them.
+pub async fn signed_in(t: &TestApp) -> reqwest::Client {
+    let client = browser();
+    let form = [("name", "ada"), ("password", "correct horse battery")];
+    let response = client.post(format!("{}/onboarding", t.url)).form(&form).send().await.unwrap();
+    assert_eq!(location(&response), "/");
+    client
+}
+
+/// OpenRouter stubbed at the HTTP boundary.
+pub struct OpenRouterStub {
+    pub url: String,
+}
+
+impl OpenRouterStub {
+    async fn spawn() -> Self {
+        use axum::{Router, http::HeaderMap, http::StatusCode, routing::get};
+        async fn key(headers: HeaderMap) -> StatusCode {
+            let bearer = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
+            match bearer.strip_prefix("Bearer ") {
+                Some(key) if key.starts_with(VALID_KEY) => StatusCode::OK,
+                _ => StatusCode::UNAUTHORIZED,
+            }
+        }
+        let router = Router::new().route("/api/v1/key", get(key));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/api/v1", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        Self { url }
+    }
 }

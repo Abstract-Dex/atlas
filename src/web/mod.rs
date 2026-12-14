@@ -4,6 +4,7 @@
 //! no frontend build; static assets are served from the assets directory.
 
 mod auth;
+mod workspaces;
 
 use askama::Template;
 use axum::{
@@ -16,7 +17,7 @@ use axum::{
 use tower_http::{services::ServeDir, trace::TraceLayer};
 
 use crate::app::App;
-use auth::SignedIn;
+use workspaces::InWorkspace;
 
 /// Builds the router for `atlas serve`.
 pub fn router(app: App) -> Router {
@@ -24,6 +25,7 @@ pub fn router(app: App) -> Router {
         .route("/", get(console))
         .route("/healthz", get(health))
         .merge(auth::routes())
+        .merge(workspaces::routes())
         .nest_service("/assets", ServeDir::new(&app.config.assets_dir))
         .layer(TraceLayer::new_for_http())
         .with_state(app)
@@ -32,11 +34,11 @@ pub fn router(app: App) -> Router {
 #[derive(Template)]
 #[template(path = "console.html")]
 struct Console {
-    user: String,
+    shell: InWorkspace,
 }
 
-async fn console(SignedIn(user): SignedIn) -> Result<Html<String>, WebError> {
-    Ok(Html(Console { user: user.name }.render()?))
+async fn console(shell: InWorkspace) -> Result<Html<String>, WebError> {
+    Ok(Html(Console { shell }.render()?))
 }
 
 /// Healthy once Postgres answers; the other services were checked at boot.

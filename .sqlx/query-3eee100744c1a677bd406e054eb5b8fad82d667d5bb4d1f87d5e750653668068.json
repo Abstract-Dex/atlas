@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.id, u.name FROM sessions s JOIN users u ON u.id = s.user_id\n         WHERE s.token_hash = $1 AND s.created_at > now() - interval '30 days'",
+  "query": "INSERT INTO workspaces (user_id, name, openrouter_key) VALUES ($1, $2, $3) RETURNING id, name",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "users",
+            "table": "workspaces",
             "name": "id"
           }
         }
@@ -20,7 +20,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "users",
+            "table": "workspaces",
             "name": "name"
           }
         }
@@ -28,6 +28,8 @@
     ],
     "parameters": {
       "Left": [
+        "Uuid",
+        "Text",
         "Bytea"
       ]
     },
@@ -36,5 +38,5 @@
       false
     ]
   },
-  "hash": "e36c21a0d84421b4b49ba962c10f5ffc35932ff8524df34503a2c336ced8bc79"
+  "hash": "3eee100744c1a677bd406e054eb5b8fad82d667d5bb4d1f87d5e750653668068"
 }
