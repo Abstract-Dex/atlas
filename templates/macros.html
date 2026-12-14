@@ -1,0 +1,15 @@
+{% macro error_box(error) %}
+{% if let Some(error) = error %}
+<p class="mt-4 rounded bg-red-50 p-3 text-sm text-red-700" role="alert">{{ error }}</p>
+{% endif %}
+{% endmacro %}
+
+{% macro credentials(submit) %}
+<label class="mt-6 block text-sm font-medium">Name
+  <input name="name" required autocomplete="username" class="mt-1 block w-full rounded border border-slate-300 px-3 py-2">
+</label>
+<label class="mt-4 block text-sm font-medium">Password
+  <input name="password" type="password" required minlength="8" autocomplete="current-password" class="mt-1 block w-full rounded border border-slate-300 px-3 py-2">
+</label>
+<button class="mt-6 w-full rounded bg-slate-900 px-4 py-2 font-medium text-white">{{ submit }}</button>
+{% endmacro %}

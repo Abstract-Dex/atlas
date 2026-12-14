@@ -11,4 +11,5 @@ pub mod init;
 pub mod meili;
 pub mod qdrant;
 pub mod storage;
+pub mod users;
 pub mod web;

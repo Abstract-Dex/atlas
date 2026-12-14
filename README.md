@@ -10,7 +10,7 @@ Atlas is one Rust binary beside Postgres, SeaweedFS, Qdrant and Meilisearch. Mod
 docker compose up
 ```
 
-Then open <http://localhost:8080>. There is no `.env` file and nothing to edit: on first run, `atlas init` generates every secret into a Docker volume and keeps it for later runs.
+Then open <http://localhost:8080> and create your user: an install has exactly one, with no roles. There is no `.env` file and nothing to edit: on first run, `atlas init` generates every secret into a Docker volume and keeps it for later runs.
 
 Only the console is published, on `127.0.0.1:8080`. To reach it from other machines, change the `serve` port line in `compose.yaml` to `"8080:8080"`.
 

@@ -3,6 +3,8 @@
 //! The console is server-rendered with Askama templates and HTMX, so there is
 //! no frontend build; static assets are served from the assets directory.
 
+mod auth;
+
 use askama::Template;
 use axum::{
     Router,
@@ -14,12 +16,14 @@ use axum::{
 use tower_http::{services::ServeDir, trace::TraceLayer};
 
 use crate::app::App;
+use auth::SignedIn;
 
 /// Builds the router for `atlas serve`.
 pub fn router(app: App) -> Router {
     Router::new()
         .route("/", get(console))
         .route("/healthz", get(health))
+        .merge(auth::routes())
         .nest_service("/assets", ServeDir::new(&app.config.assets_dir))
         .layer(TraceLayer::new_for_http())
         .with_state(app)
@@ -27,10 +31,12 @@ pub fn router(app: App) -> Router {
 
 #[derive(Template)]
 #[template(path = "console.html")]
-struct Console;
+struct Console {
+    user: String,
+}
 
-async fn console() -> Result<Html<String>, WebError> {
-    Ok(Html(Console.render()?))
+async fn console(SignedIn(user): SignedIn) -> Result<Html<String>, WebError> {
+    Ok(Html(Console { user: user.name }.render()?))
 }
 
 /// Healthy once Postgres answers; the other services were checked at boot.
@@ -39,18 +45,19 @@ async fn health(State(app): State<App>) -> Result<&'static str, WebError> {
     Ok("ok")
 }
 
-/// Any failure while handling a request; logged, and shown as a 500.
-#[derive(Debug, thiserror::Error)]
-pub enum WebError {
-    #[error(transparent)]
-    Template(#[from] askama::Error),
-    #[error(transparent)]
-    Database(#[from] sqlx::Error),
+/// Any unexpected failure while handling a request; logged, and shown as a 500.
+#[derive(Debug)]
+pub struct WebError(anyhow::Error);
+
+impl<E: Into<anyhow::Error>> From<E> for WebError {
+    fn from(error: E) -> Self {
+        Self(error.into())
+    }
 }
 
 impl IntoResponse for WebError {
     fn into_response(self) -> Response {
-        tracing::error!(error = %self, "request failed");
+        tracing::error!(error = format!("{:#}", self.0), "request failed");
         (StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong").into_response()
     }
 }

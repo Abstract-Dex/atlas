@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Welcome to Atlas{% endblock %}
+{% block body %}
+<main class="mx-auto mt-24 max-w-sm rounded-lg bg-white p-8 shadow">
+  <h1 class="text-xl font-semibold">Welcome to Atlas</h1>
+  <p class="mt-2 text-sm text-slate-600">Create the user for this install. Only one user can be created.</p>
+  {% call m::error_box(error) %}{% endcall %}
+  <form method="post" action="/onboarding">
+    {% call m::credentials("Create user") %}{% endcall %}
+  </form>
+</main>
+{% endblock %}

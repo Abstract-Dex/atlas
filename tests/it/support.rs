@@ -147,3 +147,14 @@ fn start_containers() -> Services {
     std::mem::forget((postgres, seaweed, qdrant, meili));
     services
 }
+
+/// An HTTP client that keeps cookies and does not follow redirects.
+pub fn browser() -> reqwest::Client {
+    reqwest::Client::builder().cookie_store(true).redirect(reqwest::redirect::Policy::none()).build().unwrap()
+}
+
+/// Where a redirect response points.
+pub fn location(response: &reqwest::Response) -> &str {
+    assert!(response.status().is_redirection(), "expected a redirect, got {}", response.status());
+    response.headers()["location"].to_str().unwrap()
+}

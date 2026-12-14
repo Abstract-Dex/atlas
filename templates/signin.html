@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Sign in to Atlas{% endblock %}
+{% block body %}
+<main class="mx-auto mt-24 max-w-sm rounded-lg bg-white p-8 shadow">
+  <h1 class="text-xl font-semibold">Sign in to Atlas</h1>
+  {% call m::error_box(error) %}{% endcall %}
+  <form method="post" action="/signin">
+    {% call m::credentials("Sign in") %}{% endcall %}
+  </form>
+</main>
+{% endblock %}
