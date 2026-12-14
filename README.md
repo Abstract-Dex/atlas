@@ -62,6 +62,8 @@ docling's models (layout, OCR, TableFormer) and multilingual-e5-small are baked 
 
 The **Knowledge** tab lists the workspace's documents, filtered by status (processing, indexed, failed), tag and upload date, with a count beside each status and tag. Tags are typed beside each document, separated by commas, and saved with `POST /documents/{id}/tags`. Typing in the search box shows matching passages as you type, grouped by document, with the matched words highlighted. Search is Meilisearch's hybrid search: keywords with typo tolerance, mixed evenly with the meaning of the query, embedded locally with multilingual-e5-small. So a search for "cars" also finds passages about vehicles.
 
+Each search hit opens the **viewer** (`/documents/{id}/view?passage=…`), which draws the original PDF with PDF.js and opens it at the passage's first page with every region of the passage highlighted, including the part of a passage that runs on to the next page. Regions are stored as fractions of the page measured from its top-left corner, whichever corner the PDF measures from, so highlights line up at any zoom. The viewer and the original it draws (`/documents/{id}/original`) only serve documents of the current workspace. PDF.js is vendored under `assets/vendor/pdfjs/` (v6.5.438, Apache-2.0), so nothing loads from a CDN.
+
 `GET /v1/search?q=…&limit=…` runs the same search for the current workspace and returns JSON: `{"query", "documents": [{"document_id", "filename", "passages": [{"id", "page", "regions", "text", "highlight"}]}]}`. `highlight` is the passage text cropped around the matches, HTML-escaped, with matched words in `<mark>`. Every search is filtered by workspace.
 
 ## Development

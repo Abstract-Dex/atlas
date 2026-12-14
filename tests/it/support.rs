@@ -191,6 +191,19 @@ fn start_containers() -> Services {
     services
 }
 
+/// Waits until the workspace's only document reaches `stage`, and returns the stage it ended on.
+pub async fn wait_for_stage(t: &TestApp, stage: &str) -> String {
+    let mut current = String::new();
+    for _ in 0..1200 {
+        current = sqlx::query_scalar("SELECT stage FROM documents").fetch_one(&t.app.db).await.unwrap();
+        if current == stage {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    current
+}
+
 /// An HTTP client that keeps cookies and does not follow redirects.
 pub fn browser() -> reqwest::Client {
     reqwest::Client::builder().cookie_store(true).redirect(reqwest::redirect::Policy::none()).build().unwrap()

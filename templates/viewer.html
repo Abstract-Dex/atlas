@@ -1,0 +1,55 @@
+{% extends "layout.html" %}
+{% block title %}{{ document.filename }} · {{ shell.workspace.name }} · Atlas{% endblock %}
+{% block main %}
+<div class="flex items-baseline justify-between">
+  <h1 class="text-xl font-semibold">{{ document.filename }}</h1>
+  <a href="/knowledge" class="text-sm text-slate-600 hover:text-slate-900">Back to Knowledge</a>
+</div>
+<div id="viewer" class="mt-6 space-y-4" data-original="/documents/{{ document.id }}/original" data-start="{{ start_page }}">
+  {% for page in pages %}
+  <div class="page relative mx-auto bg-white shadow" id="page-{{ page.number }}" data-page="{{ page.number }}"
+       style="aspect-ratio: {{ page.width }} / {{ page.height }}; max-width: 100%; width: {{ page.width }}px">
+    <canvas class="absolute inset-0 h-full w-full"></canvas>
+    {% for region in highlights %}{% if region.page == page.number %}
+    <div class="highlight pointer-events-none absolute rounded-sm bg-amber-300/45 mix-blend-multiply"
+         style="left: {{ region.left * 100.0 }}%; top: {{ region.top * 100.0 }}%; width: {{ region.width() * 100.0 }}%; height: {{ region.height() * 100.0 }}%"></div>
+    {% endif %}{% endfor %}
+  </div>
+  {% endfor %}
+</div>
+<script type="module">
+  // Regions are fractions of the page from its top-left corner, so the
+  // highlights are placed in CSS percentages and line up at any zoom. Pages
+  // are drawn by PDF.js when they scroll into view.
+  import * as pdfjs from "/assets/vendor/pdfjs/pdf.min.mjs";
+  pdfjs.GlobalWorkerOptions.workerSrc = "/assets/vendor/pdfjs/pdf.worker.min.mjs";
+  const viewer = document.getElementById("viewer");
+  const target = document.querySelector("#page-" + viewer.dataset.start + " .highlight") ?? document.getElementById("page-" + viewer.dataset.start);
+  target?.scrollIntoView({ block: "center" });
+  let pdf;
+  try {
+    pdf = await pdfjs.getDocument({ url: viewer.dataset.original }).promise;
+  } catch (error) {
+    viewer.insertAdjacentHTML("beforebegin", '<p class="mt-4 rounded bg-red-50 p-3 text-sm text-red-700" role="alert">The PDF could not be loaded. Reload the page to try again.</p>');
+    throw error;
+  }
+  const draw = async (container) => {
+    const page = await pdf.getPage(Number(container.dataset.page));
+    const canvas = container.querySelector("canvas");
+    const scale = (container.clientWidth / page.getViewport({ scale: 1 }).width) * window.devicePixelRatio;
+    const viewport = page.getViewport({ scale });
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    await page.render({ canvas, viewport }).promise;
+  };
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) {
+        observer.unobserve(entry.target);
+        draw(entry.target);
+      }
+    }
+  }, { rootMargin: "800px" });
+  document.querySelectorAll(".page").forEach((page) => observer.observe(page));
+</script>
+{% endblock %}

@@ -13,7 +13,7 @@ use sqlx::{PgPool, types::Json};
 use uuid::Uuid;
 
 use crate::{
-    converter::{Converted, PassageDraft},
+    converter::{Converted, Page, PassageDraft, Region},
     jobs,
     storage::Storage,
 };
@@ -189,6 +189,26 @@ pub async fn set_stage(db: &PgPool, id: Uuid, stage: Stage, error: Option<&str>)
     .execute(db)
     .await?;
     Ok(())
+}
+
+/// A document's pages in order, with their sizes; look the document up in its workspace first.
+pub async fn pages(db: &PgPool, document_id: Uuid) -> Result<Vec<Page>> {
+    Ok(sqlx::query_as!(Page, "SELECT number, width, height FROM pages WHERE document_id = $1 ORDER BY number", document_id)
+        .fetch_all(db)
+        .await?)
+}
+
+/// The regions of one of a workspace's passages, if it belongs to `document_id`.
+pub async fn passage_regions(db: &PgPool, workspace_id: Uuid, document_id: Uuid, passage_id: Uuid) -> Result<Option<Vec<Region>>> {
+    let regions = sqlx::query_scalar!(
+        r#"SELECT regions AS "regions: Json<Vec<Region>>" FROM passages WHERE id = $1 AND document_id = $2 AND workspace_id = $3"#,
+        passage_id,
+        document_id,
+        workspace_id
+    )
+    .fetch_optional(db)
+    .await?;
+    Ok(regions.map(|Json(regions)| regions))
 }
 
 /// Replaces a document's tags: trimmed, without blanks or repeats.

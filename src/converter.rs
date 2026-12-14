@@ -32,6 +32,18 @@ pub struct Region {
     pub bottom: f64,
 }
 
+impl Region {
+    /// The box's width, as a fraction of the page.
+    pub fn width(&self) -> f64 {
+        self.right - self.left
+    }
+
+    /// The box's height, as a fraction of the page.
+    pub fn height(&self) -> f64 {
+        self.bottom - self.top
+    }
+}
+
 /// One page and its size in points.
 #[derive(Clone, Debug)]
 pub struct Page {
@@ -189,4 +201,21 @@ fn region(prov: &Value, sizes: &HashMap<i32, (f64, f64)>) -> Option<Region> {
         _ => (t, bottom),
     };
     Some(Region { page, left: l / width, top: top / height, right: r / width, bottom: bottom / height })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn regions_are_measured_from_the_top_left_whichever_corner_docling_used() {
+        let sizes = HashMap::from([(1, (600.0, 800.0))]);
+        let top_left = json!({"page_no": 1, "bbox": {"l": 60.0, "t": 80.0, "r": 300.0, "b": 160.0, "coord_origin": "TOPLEFT"}});
+        let bottom_left = json!({"page_no": 1, "bbox": {"l": 60.0, "t": 720.0, "r": 300.0, "b": 640.0, "coord_origin": "BOTTOMLEFT"}});
+        let expected = Region { page: 1, left: 0.1, top: 0.1, right: 0.5, bottom: 0.2 };
+        assert_eq!(region(&top_left, &sizes), Some(expected.clone()));
+        assert_eq!(region(&bottom_left, &sizes), Some(expected));
+    }
 }

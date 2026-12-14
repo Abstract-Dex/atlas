@@ -27,6 +27,7 @@ pub fn routes() -> Router<App> {
         // Leave room for the multipart framing around a 100 MB file.
         .route("/documents", post(upload).layer(DefaultBodyLimit::max(MAX_BYTES + 1024 * 1024)))
         .route("/documents/{id}/retry", post(retry))
+
 }
 
 #[derive(Template)]

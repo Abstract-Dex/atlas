@@ -32,7 +32,7 @@
   <tbody>
     {% for document in browse.documents %}
     <tr class="border-t border-slate-100 align-top" data-document="{{ document.id }}">
-      <td class="p-3">{{ document.filename }}</td>
+      <td class="p-3">{% if document.status == "indexed" %}<a href="/documents/{{ document.id }}/view" class="hover:underline">{{ document.filename }}</a>{% else %}{{ document.filename }}{% endif %}</td>
       <td class="py-3">{{ document.status }}</td>
       <td class="py-3">{{ self.date(document.created_at) }}</td>
       <td class="py-3">{% if let Some(n) = document.page_count %}{{ n }}{% endif %}</td>
@@ -54,11 +54,14 @@
   {% for group in matches %}
   <li class="rounded-lg bg-white p-4 shadow" data-document="{{ group.document_id }}">
     <h2 class="font-medium">{{ group.filename }}</h2>
-    <ol class="mt-2 space-y-2 text-sm">
+    <ol class="mt-2 divide-y divide-slate-100 text-sm">
       {% for hit in group.passages %}
-      <li class="border-l-2 border-slate-200 pl-3">
-        <span class="text-xs text-slate-500">Page {{ hit.passage.page }}</span>
-        <p class="passage">{{ hit.highlight|safe }}</p>
+      <li>
+        <a href="/documents/{{ group.document_id }}/view?passage={{ hit.passage.id }}"
+           class="-mx-2 block rounded px-2 py-2 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-slate-900">
+          <span class="text-xs tabular-nums text-slate-500">Page {{ hit.passage.page }}</span>
+          <p class="passage max-w-[75ch] text-slate-800 [&_mark]:rounded-sm [&_mark]:bg-amber-200 [&_mark]:px-0.5 [&_mark]:text-inherit">{{ hit.highlight|safe }}</p>
+        </a>
       </li>
       {% endfor %}
     </ol>

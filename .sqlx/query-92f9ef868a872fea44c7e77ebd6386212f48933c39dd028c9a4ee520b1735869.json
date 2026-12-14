@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT regions AS \"regions: Json<Vec<Region>>\" FROM passages WHERE id = $1 AND document_id = $2 AND workspace_id = $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "regions: Json<Vec<Region>>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "passages",
+            "name": "regions"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "92f9ef868a872fea44c7e77ebd6386212f48933c39dd028c9a4ee520b1735869"
+}

@@ -19,4 +19,5 @@ mod routing;
 mod search;
 mod stub;
 mod support;
+mod viewer;
 mod workspaces;
