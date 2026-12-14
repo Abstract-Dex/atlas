@@ -24,6 +24,8 @@ enum Command {
         #[arg(long, env = "ATLAS_SECRETS_DIR", default_value = "/secrets")]
         dir: PathBuf,
     },
+    /// Give the user a new random password, print it, and sign out every session.
+    ResetPassword,
 }
 
 #[tokio::main]
@@ -33,6 +35,14 @@ async fn main() -> Result<()> {
         .init();
     match Cli::parse().command {
         Command::Init { dir } => atlas::init::run(&dir),
+        Command::ResetPassword => {
+            let db = sqlx::PgPool::connect(&Config::from_env()?.database_url).await?;
+            match atlas::users::reset_password(&db).await? {
+                Some((user, password)) => println!("New password for {}: {password}\nEvery session was signed out.", user.name),
+                None => println!("There is no user yet: open the console to create one."),
+            }
+            Ok(())
+        }
         Command::Serve => {
             let config = Config::from_env()?;
             let bind = config.bind;

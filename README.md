@@ -31,6 +31,8 @@ docker compose up
 
 Then open <http://localhost:8080>, create your user (an install has exactly one, with no roles), and create a workspace with a name and an OpenRouter key. Each workspace keeps its own key, documents, models and usage; switch between them from the header. There is no `.env` file and nothing to edit: on first run, `atlas init` generates every secret into a Docker volume and keeps it for later runs.
 
+Forgot the password? Run `docker compose exec serve atlas reset-password`. It prints the user's name and a new random password, and signs out every session. Only someone who can run commands on the install can do this.
+
 Only the console is published, on `127.0.0.1:8080`. To reach it from other machines, change the `serve` port line in `compose.yaml` to `"8080:8080"`.
 
 ## How it runs

@@ -57,3 +57,23 @@ async fn sign_in_refuses_a_wrong_password_and_sign_out_ends_the_session() {
     assert_eq!(location(&client.get(&t.url).send().await.unwrap()), "/signin");
     t.cleanup().await;
 }
+
+#[tokio::test]
+async fn reset_password_sets_a_new_one_and_signs_out_every_session() {
+    let t = TestApp::spawn().await;
+    let client = crate::support::signed_in(&t).await;
+    assert_eq!(location(&client.get(&t.url).send().await.unwrap()), "/workspaces/new", "signed in");
+
+    let (user, password) = atlas::users::reset_password(&t.app.db).await.unwrap().expect("the user exists");
+    assert_eq!(user.name, "ada", "it names the user, in case that was forgotten too");
+    assert!(password.len() >= 20, "a strong password: {password}");
+    assert_eq!(location(&client.get(&t.url).send().await.unwrap()), "/signin", "every session is signed out");
+
+    let old = [("name", "ada"), ("password", "correct horse battery")];
+    let response = browser().post(format!("{}/signin", t.url)).form(&old).send().await.unwrap();
+    assert_eq!(response.status(), 401, "the old password is refused");
+    let new = [("name", "ada"), ("password", password.as_str())];
+    let response = browser().post(format!("{}/signin", t.url)).form(&new).send().await.unwrap();
+    assert_eq!(location(&response), "/", "the new one signs in");
+    t.cleanup().await;
+}

@@ -2,7 +2,8 @@
 //!
 //! There is exactly one user and no roles (ADR 0001); the database refuses a
 //! second one. Passwords are hashed with argon2. A session is a random token
-//! in a cookie, stored only as its SHA-256 hash.
+//! in a cookie, stored only as its SHA-256 hash. A forgotten password is
+//! reset from the command line, by whoever can run `atlas` on the install.
 
 use anyhow::Result;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
@@ -49,6 +50,20 @@ pub async fn verify(db: &PgPool, name: &str, password: &str) -> Result<Option<Us
     };
     let matches = crypto::verify(password.to_string(), row.password_hash).await?;
     Ok(matches.then_some(User { id: row.id, name: row.name }))
+}
+
+/// Gives the user a new random password and ends every session; returns the user and the
+/// password, or `None` before onboarding.
+pub async fn reset_password(db: &PgPool) -> Result<Option<(User, String)>> {
+    let mut bytes = [0u8; 18];
+    rand::rng().fill_bytes(&mut bytes);
+    let password = B64.encode(bytes);
+    let hash = crypto::hash(password.clone()).await?;
+    let mut tx = db.begin().await?;
+    let user = sqlx::query_as!(User, "UPDATE users SET password_hash = $1 RETURNING id, name", hash).fetch_optional(&mut *tx).await?;
+    sqlx::query!("DELETE FROM sessions").execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(user.map(|user| (user, password)))
 }
 
 /// Starts a session and returns its token, which only the cookie holds.
