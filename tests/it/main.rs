@@ -14,6 +14,7 @@ mod monthly_cap;
 mod onboarding;
 mod pipeline;
 mod pool;
+mod retrieval;
 mod routing;
 mod stub;
 mod support;

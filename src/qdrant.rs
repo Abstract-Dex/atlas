@@ -4,15 +4,22 @@
 //! BM25, which fastembed-rs cannot compute (ADR 0004). The collection has a
 //! tenant index on workspace id, so every query is filtered by workspace.
 
+use std::collections::HashMap;
+
 use anyhow::Result;
 use qdrant_client::{
-    Qdrant,
+    Payload, Qdrant,
     qdrant::{
-        CreateCollectionBuilder, CreateFieldIndexCollectionBuilder, Distance, FieldType,
-        KeywordIndexParamsBuilder, Modifier, SparseVectorParamsBuilder, SparseVectorsConfigBuilder,
-        VectorParamsBuilder, VectorsConfigBuilder,
+        Condition, CreateCollectionBuilder, CreateFieldIndexCollectionBuilder, DeletePointsBuilder, Distance,
+        Document, FieldType, Filter, KeywordIndexParamsBuilder, Modifier, PointStruct, PrefetchQueryBuilder, Query,
+        QueryPointsBuilder, RrfBuilder, SparseVectorParamsBuilder, SparseVectorsConfigBuilder, UpsertPointsBuilder,
+        Vector, VectorParamsBuilder, VectorsConfigBuilder,
     },
 };
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::converter::Region;
 
 /// Dimensions of multilingual-e5-small (ADR 0005).
 pub const DENSE_DIMENSIONS: u64 = 384;
@@ -20,7 +27,31 @@ pub const DENSE_DIMENSIONS: u64 = 384;
 pub const DENSE: &str = "dense";
 /// Name of the BM25 sparse vector in each point.
 pub const BM25: &str = "bm25";
+/// Qdrant's built-in BM25 model, which turns text into the sparse vector server-side.
+const BM25_MODEL: &str = "qdrant/bm25";
+/// Candidates each of dense and BM25 search contributes before fusion.
+const CANDIDATES: u64 = 50;
 
+/// A passage as indexed: its vector, its text for BM25, and what search hands back.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct IndexedPassage {
+    pub id: Uuid,
+    pub workspace_id: Uuid,
+    pub document_id: Uuid,
+    pub text: String,
+    pub headings: Vec<String>,
+    pub regions: Vec<Region>,
+    #[serde(skip)]
+    pub dense: Vec<f32>,
+}
+
+/// A passage that search found, best first.
+#[derive(Clone, Debug)]
+pub struct Hit {
+    pub passage: IndexedPassage,
+    /// The fused RRF score.
+    pub score: f32,
+}
 /// A handle on Atlas's passage collection.
 #[derive(Clone)]
 pub struct Passages {
@@ -45,11 +76,21 @@ impl Passages {
         &self.client
     }
 
-    /// Creates the collection and its workspace index if they are missing.
+    /// Creates the collection and its payload indexes if they are missing.
     pub async fn ensure_collection(&self) -> Result<()> {
-        if self.client.collection_exists(&self.collection).await? {
-            return Ok(());
+        if !self.client.collection_exists(&self.collection).await? {
+            self.create_collection().await?;
         }
+        // Creating an index that exists is a no-op, so older collections gain new indexes.
+        self.client
+            .create_field_index(
+                CreateFieldIndexCollectionBuilder::new(&self.collection, "document_id", FieldType::Keyword).wait(true),
+            )
+            .await?;
+        Ok(())
+    }
+
+    async fn create_collection(&self) -> Result<()> {
         let mut dense = VectorsConfigBuilder::default();
         dense.add_named_vector_params(DENSE, VectorParamsBuilder::new(DENSE_DIMENSIONS, Distance::Cosine));
         let mut sparse = SparseVectorsConfigBuilder::default();
@@ -67,5 +108,59 @@ impl Passages {
             )
             .await?;
         Ok(())
+    }
+
+    /// Replaces a document's passages in the index.
+    pub async fn index_document(&self, document_id: Uuid, passages: Vec<IndexedPassage>) -> Result<()> {
+        self.delete_document(document_id).await?;
+        let points = passages
+            .into_iter()
+            .map(|passage| {
+                let vectors = HashMap::from([
+                    (DENSE.to_string(), Vector::new_dense(passage.dense.clone())),
+                    (BM25.to_string(), Vector::from(Document::new(passage.text.clone(), BM25_MODEL))),
+                ]);
+                let payload = Payload::try_from(serde_json::to_value(&passage)?)?;
+                Ok(PointStruct::new(passage.id.to_string(), vectors, payload))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        for batch in points.chunks(256) {
+            self.client.upsert_points(UpsertPointsBuilder::new(&self.collection, batch.to_vec()).wait(true)).await?;
+        }
+        Ok(())
+    }
+
+    /// Removes a document's passages from the index.
+    pub async fn delete_document(&self, document_id: Uuid) -> Result<()> {
+        let filter = Filter::must([Condition::matches("document_id", document_id.to_string())]);
+        self.client.delete_points(DeletePointsBuilder::new(&self.collection).points(filter).wait(true)).await?;
+        Ok(())
+    }
+
+    /// Dense and BM25 search over one workspace's passages, fused with RRF in Qdrant.
+    pub async fn search(&self, workspace_id: Uuid, query: &str, dense: Vec<f32>, limit: u64) -> Result<Vec<Hit>> {
+        let workspace = Filter::must([Condition::matches("workspace_id", workspace_id.to_string())]);
+        let request = QueryPointsBuilder::new(&self.collection)
+            .add_prefetch(PrefetchQueryBuilder::default().query(Query::new_nearest(dense)).using(DENSE).filter(workspace.clone()).limit(CANDIDATES))
+            .add_prefetch(
+                PrefetchQueryBuilder::default()
+                    .query(Query::new_nearest(Document::new(query, BM25_MODEL)))
+                    .using(BM25)
+                    .filter(workspace.clone())
+                    .limit(CANDIDATES),
+            )
+            .query(Query::new_rrf(RrfBuilder::new()))
+            .filter(workspace)
+            .with_payload(true)
+            .limit(limit);
+        let response = self.client.query(request).await?;
+        response
+            .result
+            .into_iter()
+            .map(|point| {
+                let passage = serde_json::from_value(serde_json::Value::from(Payload::from(point.payload)))?;
+                Ok(Hit { passage, score: point.score })
+            })
+            .collect()
     }
 }

@@ -50,9 +50,11 @@ Upload PDFs of up to 100 MB in the **Pipeline** tab. A **document** is identifie
 
 The worker converts the PDF with docling.rs into pages, text items and figures, each anchored to regions (a page and a box on it). It then cuts the text into **passages** with docling's HybridChunker, counting tokens with multilingual-e5-small's tokenizer and a 512-token window. Each passage keeps the regions of the items it came from, so a passage that crosses a page break has a region on each page. Figure crops are stored beside the original.
 
-The Pipeline tab refreshes every two seconds. It shows each document's stage (uploaded, converting, chunking, chunked), the time spent in each stage, page and passage counts, the queue depth and any error. A job gets three attempts with backoff (`ATLAS_JOB_BACKOFF_SECS`, 10 s by default, doubled per attempt). After that it is marked failed and offers **Retry**.
+The worker then embeds each passage locally with multilingual-e5-small (its headings, then its text) and indexes it in Qdrant. Each point carries the dense vector, the text for Qdrant's own BM25, the workspace and document ids and the regions. The Harness's knowledge retrieval runs dense and BM25 search in one Qdrant query, fuses them with RRF and filters by workspace. A paraphrase finds its passage through the dense vector, and an exact rare term such as a part number finds it through BM25.
 
-docling's models (layout, OCR, TableFormer) and the e5 tokenizer are baked into the image by `scripts/fetch-models.sh`, which pins every file by its SHA-256. All docling crates are pinned to one exact version.
+The Pipeline tab refreshes every two seconds. It shows each document's stage (uploaded, converting, chunking, embedding, indexing, indexed), the time spent in each stage, page and passage counts, the queue depth and any error. A job gets three attempts with backoff (`ATLAS_JOB_BACKOFF_SECS`, 10 s by default, doubled per attempt). After that it is marked failed and offers **Retry**.
+
+docling's models (layout, OCR, TableFormer) and multilingual-e5-small are baked into the image by `scripts/fetch-models.sh`, which pins every file by its SHA-256. At run time nothing is fetched from a model hub. All docling crates are pinned to one exact version.
 
 ## Development
 
@@ -73,7 +75,7 @@ Every service location can be overridden with an `ATLAS_*` variable, so `cargo r
 | `ATLAS_PREFIX` | `atlas`: the prefix of every collection and index |
 | `ATLAS_BIND` | `0.0.0.0:8080` |
 
-Run `scripts/fetch-models.sh` once from the repository root; it downloads the local models (about 360 MB) into `.models/`. `cargo test` runs the integration tests. If a `.env.dev` file sets the variables above, they use those services, creating only `atlas_*` collections and indexes. Otherwise they start their own containers with testcontainers.
+Run `scripts/fetch-models.sh` once from the repository root; it downloads the local models (about 830 MB) into `.models/`. `cargo test` runs the integration tests. If a `.env.dev` file sets the variables above, they use those services, creating only `atlas_*` collections and indexes. Otherwise they start their own containers with testcontainers.
 
 SQL is checked at compile time against `.sqlx/`. After changing a query or migration, run `cargo sqlx prepare -- --all-targets` against a migrated database.
 

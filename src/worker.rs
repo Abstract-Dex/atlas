@@ -1,8 +1,9 @@
 //! `atlas worker`: claims ingestion jobs and runs each document through the pipeline.
 //!
 //! One loop runs per CPU core. Each claims a job, converts the PDF, cuts it
-//! into passages and stores them, moving the document's stage as it goes so
-//! the Pipeline tab can show it live. Conversion runs on a blocking thread.
+//! into passages and stores them, embeds them and indexes them in Qdrant,
+//! moving the document's stage as it goes so the Pipeline tab can show it
+//! live. Conversion and embedding run on blocking threads.
 
 use std::{sync::Arc, time::Duration};
 
@@ -11,7 +12,9 @@ use tokio::task::JoinHandle;
 
 use crate::{
     app::App,
-    converter::Converter,
+    converter::{Converter, PassageDraft},
+    embedder,
+    qdrant::IndexedPassage,
     documents::{self, Stage},
     jobs::{self, Failure, Job},
 };
@@ -74,6 +77,35 @@ async fn ingest(app: &App, converter: &Arc<Converter>, job: &Job) -> Result<()> 
     let (worker, converted) = (converter.clone(), Arc::new(converted));
     let source = converted.clone();
     let passages = tokio::task::spawn_blocking(move || worker.passages(&source)).await?;
-    documents::store_conversion(&app.db, &app.storage, &document, &converted, &passages).await?;
-    documents::set_stage(&app.db, document.id, Stage::Chunked, None).await
+    let ids = documents::store_conversion(&app.db, &app.storage, &document, &converted, &passages).await?;
+
+    documents::set_stage(&app.db, document.id, Stage::Embedding, None).await?;
+    let texts: Vec<String> = passages.iter().map(contextualize).collect();
+    let models = app.config.models_dir.clone();
+    let vectors = tokio::task::spawn_blocking(move || embedder::load(&models)?.passages(&texts)).await??;
+
+    documents::set_stage(&app.db, document.id, Stage::Indexing, None).await?;
+    let indexed = passages
+        .into_iter()
+        .zip(ids)
+        .zip(vectors)
+        .map(|((passage, id), dense)| IndexedPassage {
+            id,
+            workspace_id: document.workspace_id,
+            document_id: document.id,
+            text: passage.text,
+            headings: passage.headings,
+            regions: passage.regions,
+            dense,
+        })
+        .collect();
+    app.passages.index_document(document.id, indexed).await?;
+    documents::set_stage(&app.db, document.id, Stage::Indexed, None).await
+}
+
+/// What a passage is embedded as: the headings above it, then its text.
+fn contextualize(passage: &PassageDraft) -> String {
+    let mut parts = passage.headings.clone();
+    parts.push(passage.text.clone());
+    parts.join("\n")
 }

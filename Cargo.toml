@@ -19,6 +19,8 @@ chrono = { version = "0.4.46", features = ["serde"] }
 clap = { version = "4", features = ["derive", "env"] }
 docling = { version = "=2.100.1", default-features = false, features = ["pdf", "chunking"] }
 docling-core = { version = "=2.100.1", features = ["chunking"] }
+docling-onnx = "=2.100.1"
+fastembed = { version = "7.8.2", default-features = false, features = ["onig", "onnx", "ort-download-binaries-rustls-tls"] }
 futures = "0.3.34"
 http = "1"
 meilisearch-sdk = "0.33"

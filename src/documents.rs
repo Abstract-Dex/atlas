@@ -27,7 +27,9 @@ pub enum Stage {
     Uploaded,
     Converting,
     Chunking,
-    Chunked,
+    Embedding,
+    Indexing,
+    Indexed,
     Failed,
 }
 
@@ -38,7 +40,9 @@ impl Stage {
             Stage::Uploaded => "uploaded",
             Stage::Converting => "converting",
             Stage::Chunking => "chunking",
-            Stage::Chunked => "chunked",
+            Stage::Embedding => "embedding",
+            Stage::Indexing => "indexing",
+            Stage::Indexed => "indexed",
             Stage::Failed => "failed",
         }
     }
@@ -126,7 +130,7 @@ pub struct Document {
 impl Document {
     /// Milliseconds spent in each finished stage, in pipeline order.
     pub fn durations(&self) -> Vec<(String, i64)> {
-        let order = ["uploaded", "converting", "chunking"];
+        let order = ["uploaded", "converting", "chunking", "embedding", "indexing"];
         let mut durations: Vec<(String, i64)> = self
             .timings
             .as_object()
@@ -194,13 +198,14 @@ pub async fn retry(db: &PgPool, workspace_id: Uuid, id: Uuid) -> Result<()> {
 }
 
 /// Replaces a document's pages, passages and figures with a conversion's; figure crops go to storage.
+/// Returns the new passages' ids, in order.
 pub async fn store_conversion(
     db: &PgPool,
     storage: &Storage,
     document: &Document,
     converted: &Converted,
     passages: &[PassageDraft],
-) -> Result<()> {
+) -> Result<Vec<Uuid>> {
     let mut image_keys = Vec::new();
     for (ordinal, figure) in converted.figures.iter().enumerate() {
         let key = match &figure.png {
@@ -222,9 +227,11 @@ pub async fn store_conversion(
             .execute(&mut *tx)
             .await?;
     }
-    for (ordinal, passage) in passages.iter().enumerate() {
+    let ids: Vec<Uuid> = passages.iter().map(|_| Uuid::new_v4()).collect();
+    for (ordinal, (passage, id)) in passages.iter().zip(&ids).enumerate() {
         sqlx::query!(
-            "INSERT INTO passages (document_id, workspace_id, ordinal, text, headings, regions) VALUES ($1, $2, $3, $4, $5, $6)",
+            "INSERT INTO passages (id, document_id, workspace_id, ordinal, text, headings, regions) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            id,
             document.id,
             document.workspace_id,
             ordinal as i32,
@@ -257,5 +264,5 @@ pub async fn store_conversion(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(())
+    Ok(ids)
 }

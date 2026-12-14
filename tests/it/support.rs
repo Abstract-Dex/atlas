@@ -25,6 +25,7 @@ pub struct TestApp {
     pub openrouter: OpenRouterStub,
     services: &'static Services,
     schema: String,
+    workers: std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
 /// Where the data services are, from `ATLAS_*` or from containers started here.
@@ -40,6 +41,11 @@ struct Services {
 impl TestApp {
     /// Boots Atlas against fresh, isolated names on the shared services.
     pub async fn spawn() -> Self {
+        // Logs show with `--nocapture`; set RUST_LOG to see more.
+        let _ = tracing_subscriber::fmt()
+            .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()))
+            .with_test_writer()
+            .try_init();
         let services = services();
         let id = format!("t{}", &uuid::Uuid::new_v4().simple().to_string()[..10]);
         let schema = format!("atlas_{id}");
@@ -70,7 +76,7 @@ impl TestApp {
         let url = format!("http://{}", listener.local_addr().unwrap());
         let router = atlas::web::router(app.clone());
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-        Self { app, url, openrouter, services, schema }
+        Self { app, url, openrouter, services, schema, workers: Default::default() }
     }
 
     /// Creates a workspace through the console and returns its id.
@@ -90,11 +96,15 @@ impl TestApp {
     /// Starts worker loops for this app, as `atlas worker` does.
     pub fn start_worker(&self, loops: usize) {
         let converter = atlas::converter::Converter::new(".models".as_ref()).expect("run scripts/fetch-models.sh");
-        atlas::worker::spawn(self.app.clone(), std::sync::Arc::new(converter), loops);
+        let handles = atlas::worker::spawn(self.app.clone(), std::sync::Arc::new(converter), loops);
+        self.workers.lock().unwrap().extend(handles);
     }
 
     /// Removes this test's schema, objects, collection and indexes.
     pub async fn cleanup(self) {
+        for worker in self.workers.lock().unwrap().drain(..) {
+            worker.abort();
+        }
         let workspaces: Vec<uuid::Uuid> = sqlx::query_scalar("SELECT id FROM workspaces").fetch_all(&self.app.db).await.unwrap();
         for workspace in workspaces {
             self.app.storage.delete_prefix(&format!("{workspace}/")).await.unwrap();

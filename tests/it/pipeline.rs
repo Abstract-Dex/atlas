@@ -14,8 +14,9 @@ async fn upload(t: &TestApp, client: &reqwest::Client, name: &str, bytes: Vec<u8
 /// Polls the Pipeline rows until the document shows `stage`, collecting every stage seen.
 async fn wait_for(t: &TestApp, client: &reqwest::Client, stage: &str) -> Vec<String> {
     let mut seen: Vec<String> = Vec::new();
-    for _ in 0..600 {
-        let rows = client.get(format!("{}/pipeline/rows", t.url)).send().await.unwrap().text().await.unwrap();
+    let mut rows = String::new();
+    for _ in 0..1200 {
+        rows = client.get(format!("{}/pipeline/rows", t.url)).send().await.unwrap().text().await.unwrap();
         if let Some(current) = rows.split("data-stage=\"").nth(1).and_then(|rest| rest.split('"').next()) {
             if seen.last().map(String::as_str) != Some(current) {
                 seen.push(current.to_string());
@@ -26,7 +27,7 @@ async fn wait_for(t: &TestApp, client: &reqwest::Client, stage: &str) -> Vec<Str
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    panic!("never reached {stage}; saw {seen:?}");
+    panic!("never reached {stage}; saw {seen:?}; last rows: {rows}");
 }
 
 #[tokio::test]
@@ -43,7 +44,7 @@ async fn an_uploaded_pdf_moves_through_the_pipeline_live() {
     assert!(page.contains("field-report.pdf"));
 
     t.start_worker(1);
-    let seen = wait_for(&t, &client, "chunked").await;
+    let seen = wait_for(&t, &client, "indexed").await;
     assert!(seen.contains(&"converting".to_string()) || seen.contains(&"chunking".to_string()), "stages show live: {seen:?}");
     let rows = client.get(format!("{}/pipeline/rows", t.url)).send().await.unwrap().text().await.unwrap();
     assert!(rows.contains("converting") && rows.contains(" ms"), "durations are shown: {rows}");
