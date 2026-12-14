@@ -23,6 +23,18 @@ pub enum Reply {
     Text(String),
 }
 
+/// What the stub's Jev answers to one decision request.
+#[derive(Clone, Debug)]
+pub enum JevReply {
+    /// A task type and a difficulty level index from 0 (trivial) to 4 (very hard).
+    Answer(&'static str, f64),
+    /// Jev fails.
+    Error,
+}
+
+/// What Jev's routing decision costs in the stub.
+pub const JEV_COST: f64 = 0.000002;
+
 /// Tokens and cost every stubbed completion reports.
 pub const PROMPT_TOKENS: i64 = 12;
 pub const COMPLETION_TOKENS: i64 = 4;
@@ -33,6 +45,8 @@ struct Script {
     models: Vec<Value>,
     replies: VecDeque<Reply>,
     requests: Vec<Value>,
+    jev: VecDeque<JevReply>,
+    jev_requests: Vec<Value>,
 }
 
 /// A running stub; clones share its state.
@@ -53,6 +67,7 @@ impl OpenRouterStub {
             .route("/api/v1/key", get(key))
             .route("/api/v1/models", get(models))
             .route("/api/v1/chat/completions", post(completions))
+            .route("/api/alpha/decisions", post(decisions))
             .with_state(script.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/api/v1", listener.local_addr().unwrap());
@@ -80,6 +95,18 @@ impl OpenRouterStub {
     /// Queues replies for the next completions; after them, every reply is "The answer."
     pub fn reply(&self, replies: impl IntoIterator<Item = Reply>) {
         self.script.lock().unwrap().replies.extend(replies);
+    }
+
+    /// Queues Jev's next answers; after them Jev answers chat at moderate difficulty.
+    #[allow(dead_code)]
+    pub fn jev(&self, replies: impl IntoIterator<Item = JevReply>) {
+        self.script.lock().unwrap().jev.extend(replies);
+    }
+
+    /// Every Jev decision request received so far.
+    #[allow(dead_code)]
+    pub fn jev_requests(&self) -> Vec<Value> {
+        self.script.lock().unwrap().jev_requests.clone()
     }
 
     /// Every chat completion request received so far.
@@ -136,4 +163,24 @@ async fn completions(State(script): Shared, Json(request): Json<Value>) -> Respo
     let mut body: String = events.iter().map(|e| format!("data: {e}\n\n")).collect();
     body.push_str("data: [DONE]\n\n");
     ([("content-type", "text/event-stream")], body).into_response()
+}
+
+async fn decisions(State(script): Shared, Json(request): Json<Value>) -> Response {
+    let reply = {
+        let mut script = script.lock().unwrap();
+        script.jev_requests.push(request.clone());
+        script.jev.pop_front().unwrap_or(JevReply::Answer("chat", 2.0))
+    };
+    let JevReply::Answer(task, level) = reply else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    Json(json!({
+        "id": "dec-1", "model": "typesafe/jev-1.14-20261014", "provider": "TypeSafe",
+        "answers": {
+            "task": { "type": "choice", "choice": task, "probabilities": { task: 0.91 }, "confidence": 0.91 },
+            "difficulty": { "type": "score", "score": level, "confidence": 0.8 }
+        },
+        "usage": { "input_tokens": 120, "output_tokens": 0, "cost": JEV_COST }
+    }))
+    .into_response()
 }

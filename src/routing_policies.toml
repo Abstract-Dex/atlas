@@ -1,0 +1,20 @@
+# Routing policies: how the Decision Gateway turns a task type and a
+# difficulty (0 to 1, from Jev) into a tier.
+#
+# Difficulty below `small_below` goes to small, above `large_above` goes to
+# large, and anything in between goes to medium. `floor` raises a task type
+# to at least the given tier, whatever its difficulty.
+
+[cheapest]
+small_below = 0.8
+large_above = 1.0
+floor = { code = "medium", reason = "medium" }
+
+[balanced]
+small_below = 0.4
+large_above = 0.75
+
+[best_quality]
+small_below = 0.0
+large_above = 0.4
+floor = { reason = "medium", code = "medium", summarize = "medium", extract = "medium", chat = "medium", caption = "medium" }

@@ -9,6 +9,7 @@ mod chat;
 mod gateway;
 mod onboarding;
 mod pool;
+mod routing;
 mod stub;
 mod support;
 mod workspaces;

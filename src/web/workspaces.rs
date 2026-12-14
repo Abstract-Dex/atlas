@@ -20,6 +20,7 @@ use crate::{
     app::App,
     catalog::{self, Model},
     pool::{self, Pool, Tier},
+    routing::RoutingPolicy,
     users::{self, User},
     workspaces::{self, Workspace},
 };
@@ -33,6 +34,7 @@ pub fn routes() -> Router<App> {
         .route("/settings/openrouter-key", post(replace_key))
         .route("/settings/pool", post(save_pool))
         .route("/settings/pool/pin", post(pin))
+        .route("/settings/routing-policy", post(set_policy))
         .route("/catalog/refresh", post(refresh_catalog))
 }
 
@@ -87,6 +89,8 @@ struct SettingsPage {
     catalog: Vec<CatalogRow>,
     tiers: [Tier; 3],
     back: &'static str,
+    policy: RoutingPolicy,
+    policies: [RoutingPolicy; 3],
 }
 
 #[derive(Deserialize)]
@@ -107,6 +111,11 @@ struct PoolForm {
 struct PinForm {
     model: String,
     tier: String,
+}
+
+#[derive(Deserialize)]
+struct PolicyForm {
+    policy: String,
 }
 
 #[derive(Deserialize)]
@@ -199,6 +208,14 @@ async fn pin(State(app): State<App>, shell: InWorkspace, Form(form): Form<PinFor
     Ok(Redirect::to("/settings"))
 }
 
+async fn set_policy(State(app): State<App>, shell: InWorkspace, Form(form): Form<PolicyForm>) -> Result<Response, WebError> {
+    let Some(policy) = RoutingPolicy::parse(&form.policy) else {
+        return Ok(StatusCode::UNPROCESSABLE_ENTITY.into_response());
+    };
+    workspaces::set_routing_policy(&app.db, shell.workspace.id, policy).await?;
+    Ok(Redirect::to("/settings").into_response())
+}
+
 /// Refreshes the catalog and returns to the page that asked.
 async fn refresh_catalog(State(app): State<App>, _: SignedIn, Form(form): Form<Back>) -> Result<Redirect, WebError> {
     catalog::refresh(&app).await?;
@@ -212,5 +229,17 @@ async fn settings_page(app: &App, shell: InWorkspace, error: Option<String>) -> 
     let pool = Pool::load(&app.db, shell.workspace.id).await?;
     let selected: Vec<String> = pool.models.iter().map(|m| m.model.id.clone()).collect();
     let catalog = catalog_rows(app, &selected).await?;
-    Ok(Html(SettingsPage { shell, key_hint, error, pool, catalog, tiers: Tier::ALL, back: "/settings" }.render()?))
+    let policy = workspaces::routing_policy(&app.db, shell.workspace.id).await?;
+    let page = SettingsPage {
+        shell,
+        key_hint,
+        error,
+        pool,
+        catalog,
+        tiers: Tier::ALL,
+        back: "/settings",
+        policy,
+        policies: RoutingPolicy::ALL,
+    };
+    Ok(Html(page.render()?))
 }

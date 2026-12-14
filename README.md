@@ -35,7 +35,7 @@ Pool models are sorted by price into thirds, the small, medium and large **tiers
 
 ## Chat and the Decision Gateway
 
-Every model call goes through the **Decision Gateway**, the only code that calls a model. For each agent run it picks a model from the workspace's pool and hands back a rig completion model bound to it. Every call through that model is recorded as a **ledger entry**: the model, tokens, the cost OpenRouter reports, the task type, agent role, tier, origin and routing reason.
+Every model call goes through the **Decision Gateway**, the only code that calls a model. For each agent run it asks **Jev**, TypeSafe's decision model, two typed questions through OpenRouter's Decisions API: the task type (a Choice among summarize, extract, reason, code, chat and caption) and the difficulty (a Score over five levels, scaled to 0–1). Jev sees only the agent's instruction and the latest user message, each cut to 2,000 characters, and never document or web text. The workspace's **routing policy** (cheapest, balanced or best quality, with thresholds in `src/routing_policies.toml`) maps the answer to a tier, and the gateway picks the cheapest available pool model in it. If Jev fails or times out, routing falls back to rules and the reason says `rules: Jev unavailable`. The gateway then hands back a rig completion model bound to the chosen model. Jev's own call is recorded with the purpose `routing`, pointing at the call it routed. Every call through that model is recorded as a **ledger entry**: the model, tokens, the cost OpenRouter reports, the task type, agent role, tier, origin and routing reason.
 
 The Chat tab streams the writer's answer. Each reply shows a label with the model, the routing reason, tokens and cost.
 
@@ -52,6 +52,7 @@ Every service location can be overridden with an `ATLAS_*` variable, so `cargo r
 | `ATLAS_MEILI_URL`, `ATLAS_MEILI_KEY` | `http://meilisearch:7700`, from the secrets volume |
 | `ATLAS_APP_KEY` | from the secrets volume (32 bytes, base64) |
 | `ATLAS_OPENROUTER_URL` | `https://openrouter.ai/api/v1` |
+| `ATLAS_JEV_MODEL` | `typesafe/jev-1.14` |
 | `ATLAS_PREFIX` | `atlas`: the prefix of every collection and index |
 | `ATLAS_BIND` | `0.0.0.0:8080` |
 

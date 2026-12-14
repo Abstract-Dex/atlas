@@ -18,6 +18,7 @@ pub mod meili;
 pub mod openrouter;
 pub mod pool;
 pub mod qdrant;
+pub mod routing;
 pub mod storage;
 pub mod users;
 pub mod web;

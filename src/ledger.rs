@@ -46,9 +46,9 @@ pub struct Entry {
     pub completion_tokens: i32,
     pub cost: Decimal,
     pub origin: Origin,
-    pub task_type: String,
+    pub task_type: Option<String>,
     pub agent_role: String,
-    pub tier: String,
+    pub tier: Option<String>,
     pub reason: String,
 }
 

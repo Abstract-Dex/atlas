@@ -8,7 +8,7 @@ use anyhow::Result;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::crypto;
+use crate::{crypto, routing::RoutingPolicy};
 
 /// A workspace as the console lists it.
 #[derive(Clone, Debug)]
@@ -54,6 +54,22 @@ pub async fn openrouter_key(db: &PgPool, app_key: &[u8; 32], workspace_id: Uuid)
 /// Replaces the workspace's OpenRouter key with an already-validated one.
 pub async fn set_openrouter_key(db: &PgPool, app_key: &[u8; 32], workspace_id: Uuid, key: &str) -> Result<()> {
     sqlx::query!("UPDATE workspaces SET openrouter_key = $2 WHERE id = $1", workspace_id, crypto::seal(app_key, key))
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// The workspace's routing policy.
+pub async fn routing_policy(db: &PgPool, workspace_id: Uuid) -> Result<RoutingPolicy> {
+    let name = sqlx::query_scalar!("SELECT routing_policy FROM workspaces WHERE id = $1", workspace_id)
+        .fetch_one(db)
+        .await?;
+    Ok(RoutingPolicy::parse(&name).unwrap_or(RoutingPolicy::Balanced))
+}
+
+/// Changes the workspace's routing policy.
+pub async fn set_routing_policy(db: &PgPool, workspace_id: Uuid, policy: RoutingPolicy) -> Result<()> {
+    sqlx::query!("UPDATE workspaces SET routing_policy = $2 WHERE id = $1", workspace_id, policy.as_str())
         .execute(db)
         .await?;
     Ok(())

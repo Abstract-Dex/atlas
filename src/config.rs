@@ -27,6 +27,8 @@ pub struct Config {
     pub assets_dir: PathBuf,
     /// OpenRouter's API base URL; tests point it at a stub.
     pub openrouter_url: String,
+    /// The Jev version the Decision Gateway asks, pinned so routing stays stable.
+    pub jev_model: String,
 }
 
 /// Location and credentials of the S3 object store.
@@ -72,6 +74,7 @@ impl Config {
             app_key: decode_app_key(&app_key)?,
             assets_dir: var("ATLAS_ASSETS_DIR").unwrap_or("assets".into()).into(),
             openrouter_url: var("ATLAS_OPENROUTER_URL").unwrap_or("https://openrouter.ai/api/v1".into()),
+            jev_model: var("ATLAS_JEV_MODEL").unwrap_or("typesafe/jev-1.14".into()),
         })
     }
 }

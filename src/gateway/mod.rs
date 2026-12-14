@@ -6,6 +6,7 @@
 //! through that model goes through the [`Metered`] transport, which writes
 //! one ledger entry with the tokens and the cost OpenRouter reports.
 
+mod jev;
 mod metered;
 
 use std::sync::Arc;
@@ -22,7 +23,7 @@ pub use metered::Metered;
 
 use crate::{
     config::Config,
-    ledger::Origin,
+    ledger::{self, Entry, Origin},
     pool::{Needs, Pool, Tier},
     workspaces,
 };
@@ -39,6 +40,15 @@ pub enum TaskType {
 }
 
 impl TaskType {
+    /// Every task type.
+    pub const ALL: [TaskType; 6] =
+        [TaskType::Summarize, TaskType::Extract, TaskType::Reason, TaskType::Code, TaskType::Chat, TaskType::Caption];
+
+    /// Parses a task type's name.
+    pub fn parse(name: &str) -> Option<TaskType> {
+        TaskType::ALL.into_iter().find(|t| t.as_str() == name)
+    }
+
     /// The name stored in the ledger.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -101,9 +111,10 @@ pub struct Call {
     pub needs: Needs,
 }
 
-/// How a call was routed, and why.
+/// How a call was routed, and why. Its id is the ledger id of the routed call's first entry.
 #[derive(Clone, Debug)]
 pub struct Decision {
+    pub id: Uuid,
     pub task_type: TaskType,
     pub difficulty: f64,
     pub tier: Tier,
@@ -132,41 +143,79 @@ pub struct Gateway {
     db: PgPool,
     app_key: [u8; 32],
     base_url: String,
+    jev_model: String,
     http: DynHttpClient,
+    jev_http: reqwest::Client,
 }
 
 impl Gateway {
     /// A gateway that reaches OpenRouter at the configured base URL.
     pub fn new(config: &Config, db: PgPool) -> Self {
-        Self { db, app_key: config.app_key, base_url: config.openrouter_url.clone(), http: rig_reqwest::shared() }
+        Self {
+            db,
+            app_key: config.app_key,
+            base_url: config.openrouter_url.clone(),
+            jev_model: config.jev_model.clone(),
+            http: rig_reqwest::shared(),
+            jev_http: reqwest::Client::new(),
+        }
     }
 
     /// Routes one agent run or caption and returns a model handle for it.
     pub async fn model(&self, call: Call) -> Result<Routed, GatewayError> {
         let pool = Pool::load(&self.db, call.workspace_id).await?;
-        let task_type = call.role.rules_task_type();
-        let difficulty = 0.5;
-        let wanted = Tier::Medium;
+        let policy = workspaces::routing_policy(&self.db, call.workspace_id).await?;
+        let key = workspaces::openrouter_key(&self.db, &self.app_key, call.workspace_id).await?;
+        let id = Uuid::new_v4();
+        let (task_type, difficulty, why) = match self.ask_jev(&call, &key, id).await {
+            Ok(answer) => {
+                let why = format!("Jev: {} (p={:.2}), difficulty {:.2}", answer.task_type.as_str(), answer.probability, answer.difficulty);
+                (answer.task_type, answer.difficulty, why)
+            }
+            Err(error) => {
+                tracing::warn!(error = format!("{error:#}"), "Jev unavailable; routing by rules");
+                let task_type = call.role.rules_task_type();
+                (task_type, 0.5, format!("rules: Jev unavailable; {} → {}, difficulty 0.50", call.role.as_str(), task_type.as_str()))
+            }
+        };
+        let wanted = policy.tier(task_type, difficulty);
         let Some(chosen) = pool.pick(wanted, call.needs) else {
             return Err(GatewayError::Unservable(describe(call.needs)));
         };
         let tier = chosen.tier.unwrap_or(wanted);
         let decision = Decision {
+            id,
             task_type,
             difficulty,
             tier,
             model: chosen.model.id.clone(),
-            reason: format!(
-                "rules: {} → {}, difficulty {difficulty:.2} → {tier} → {}",
-                call.role.as_str(),
-                task_type.as_str(),
-                chosen.model.id
-            ),
+            reason: format!("{why} → {} → {tier} → {}", policy.as_str(), chosen.model.id),
         };
-        let key = workspaces::openrouter_key(&self.db, &self.app_key, call.workspace_id).await?;
         let wire = OpenAIConfig::with_key(&OPENROUTER, key).with_base_url(&self.base_url).chat(&decision.model);
         let transport = Metered::new(self.db.clone(), self.http.clone(), Arc::new(call), decision.clone());
         Ok(Routed { model: Model::new(wire, transport), decision })
+    }
+
+    /// Asks Jev for task type and difficulty, recording the call as routing for `routed`.
+    async fn ask_jev(&self, call: &Call, key: &str, routed: Uuid) -> anyhow::Result<jev::Answer> {
+        let decisions_url = format!("{}/alpha/decisions", self.base_url.trim_end_matches('/').trim_end_matches("/v1"));
+        let body = jev::request_body(&self.jev_model, &call.instruction, &call.message);
+        let answer = jev::ask(&self.jev_http, &decisions_url, key, &body).await?;
+        let entry = Entry {
+            id: Uuid::new_v4(),
+            workspace_id: call.workspace_id,
+            model: answer.model.clone(),
+            prompt_tokens: answer.input_tokens,
+            completion_tokens: answer.output_tokens,
+            cost: answer.cost,
+            origin: Origin::Routing(routed),
+            task_type: None,
+            agent_role: call.role.as_str().into(),
+            tier: None,
+            reason: format!("routing for {}", call.role.as_str()),
+        };
+        ledger::record(&self.db, &entry).await?;
+        Ok(answer)
     }
 }
 

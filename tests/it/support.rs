@@ -59,6 +59,7 @@ impl TestApp {
             app_key: rand::random(),
             assets_dir: "assets".into(),
             openrouter_url: openrouter.url.clone(),
+            jev_model: "typesafe/jev-1.14".into(),
         };
         let app = App::start(config).await.expect("atlas boots");
         // `atlas serve` fetches the catalog on startup.
@@ -205,9 +206,9 @@ pub struct LedgerRow {
     pub cost: rust_decimal::Decimal,
     pub purpose: String,
     pub origin_id: uuid::Uuid,
-    pub task_type: String,
+    pub task_type: Option<String>,
     pub agent_role: String,
-    pub tier: String,
+    pub tier: Option<String>,
     pub reason: String,
 }
 

@@ -5,7 +5,13 @@
 //! reply's frames for the `usage` object (tokens and `cost`) and writes the
 //! call's ledger entry from it.
 
-use std::{str::FromStr, sync::Arc};
+use std::{
+    str::FromStr,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use futures::StreamExt;
 use rig_core::{
@@ -29,6 +35,8 @@ pub struct Metered {
     http: DynHttpClient,
     call: Arc<Call>,
     decision: Decision,
+    /// Whether the next entry is the run's first, which takes the decision's id.
+    first: Arc<AtomicBool>,
 }
 
 /// What OpenRouter reported about one reply.
@@ -42,21 +50,21 @@ struct Usage {
 
 impl Metered {
     pub(super) fn new(db: PgPool, http: DynHttpClient, call: Arc<Call>, decision: Decision) -> Self {
-        Self { db, http, call, decision }
+        Self { db, http, call, decision, first: Arc::new(AtomicBool::new(true)) }
     }
 
     fn entry(&self, usage: Usage) -> Entry {
         Entry {
-            id: Uuid::new_v4(),
+            id: if self.first.swap(false, Ordering::SeqCst) { self.decision.id } else { Uuid::new_v4() },
             workspace_id: self.call.workspace_id,
             model: usage.model.unwrap_or_else(|| self.decision.model.clone()),
             prompt_tokens: usage.prompt_tokens,
             completion_tokens: usage.completion_tokens,
             cost: usage.cost,
             origin: self.call.origin,
-            task_type: self.decision.task_type.as_str().into(),
+            task_type: Some(self.decision.task_type.as_str().into()),
             agent_role: self.call.role.as_str().into(),
-            tier: self.decision.tier.as_str().into(),
+            tier: Some(self.decision.tier.as_str().into()),
             reason: self.decision.reason.clone(),
         }
     }

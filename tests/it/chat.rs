@@ -25,7 +25,7 @@ async fn a_question_streams_an_answer_with_its_label() {
     assert_eq!(tokens, "Atlas answers questions about documents.");
     let done = events.split("event: done").nth(1).expect("a done event");
     assert!(done.contains("acme/medium-vision"), "the label names the model");
-    assert!(done.contains("rules: writer"), "the label gives the routing reason");
+    assert!(done.contains("Jev: chat (p=0.91), difficulty 0.50"), "the label gives Jev's routing reason");
     assert!(done.contains("16 tokens") && done.contains("$0.00042"), "the label gives tokens and cost");
 
     let page = client.get(format!("{}{conversation}", t.url)).send().await.unwrap().text().await.unwrap();

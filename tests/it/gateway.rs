@@ -37,15 +37,15 @@ async fn a_routed_call_uses_a_pool_model_and_writes_one_ledger_entry() {
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0]["model"], "acme/medium-vision");
 
-    let entries = ledger(&t, workspace).await;
+    let entries: Vec<_> = ledger(&t, workspace).await.into_iter().filter(|e| e.purpose == "chat").collect();
     assert_eq!(entries.len(), 1, "exactly one ledger entry per model call");
     let entry = &entries[0];
     assert_eq!(entry.model, "acme/medium-vision");
     assert_eq!((entry.prompt_tokens as i64, entry.completion_tokens as i64), (PROMPT_TOKENS, COMPLETION_TOKENS));
     assert_eq!(entry.cost, Decimal::try_from(COST).unwrap(), "the cost OpenRouter reported");
     assert_eq!(
-        (entry.task_type.as_str(), entry.agent_role.as_str(), entry.tier.as_str(), entry.purpose.as_str()),
-        ("chat", "writer", "medium", "chat")
+        (entry.task_type.as_deref(), entry.agent_role.as_str(), entry.tier.as_deref()),
+        (Some("chat"), "writer", Some("medium"))
     );
     assert_eq!(entry.origin_id, turn);
     t.cleanup().await;
