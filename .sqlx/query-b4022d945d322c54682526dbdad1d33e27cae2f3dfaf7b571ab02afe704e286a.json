@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT count(DISTINCT run_id) FILTER (WHERE step = 'routed') AS \"decisions!\",\n                  count(DISTINCT run_id) FILTER (WHERE step = 'routed' AND reason LIKE 'rules:%') AS \"rules!\",\n                  count(*) FILTER (WHERE step = 'fallback') AS \"fallbacks!\",\n                  count(*) FILTER (WHERE step = 'escalation') AS \"escalations!\"\n           FROM ledger_entries WHERE workspace_id = $1 AND created_at >= $2 AND purpose <> 'routing'",
+  "query": "SELECT count(DISTINCT run_id) FILTER (WHERE step = 'routed' AND reason NOT LIKE 'override:%') AS \"decisions!\",\n                  count(DISTINCT run_id) FILTER (WHERE step = 'routed' AND reason LIKE 'rules:%') AS \"rules!\",\n                  count(*) FILTER (WHERE step = 'fallback') AS \"fallbacks!\",\n                  count(*) FILTER (WHERE step = 'escalation') AS \"escalations!\"\n           FROM ledger_entries WHERE workspace_id = $1 AND created_at >= $2 AND purpose <> 'routing'",
   "describe": {
     "columns": [
       {
@@ -41,5 +41,5 @@
       null
     ]
   },
-  "hash": "3f715b8089aa9479548812a77ef8672832ed0b9af901d614a408f02eb0d16d08"
+  "hash": "b4022d945d322c54682526dbdad1d33e27cae2f3dfaf7b571ab02afe704e286a"
 }

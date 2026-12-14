@@ -4,7 +4,9 @@
 //! a given time, or over its refusals, which the Decision Gateway records
 //! beside the ledger because a refused call has no entry. So the tabs always
 //! agree with the ledger. Jev's own calls count as usage (their purpose is
-//! routing) but not as routing decisions or pool model requests.
+//! routing) but not as routing decisions or pool model requests. Runs pinned
+//! by the model override are not routed, so they are not routing decisions
+//! either, though their calls count as pool model requests.
 
 use std::collections::BTreeMap;
 
@@ -108,7 +110,7 @@ pub struct Unservable {
 /// How a workspace's calls were routed since a time.
 #[derive(Debug)]
 pub struct Routing {
-    /// Agent runs and captions routed.
+    /// Agent runs and captions routed, not counting those pinned by the model override.
     pub decisions: i64,
     /// Of those, the ones routed by rules because Jev was unavailable.
     pub rules: i64,
@@ -143,7 +145,7 @@ const LATEST: i64 = 20;
 /// A workspace's routing since `since`.
 pub async fn routing(db: &PgPool, workspace_id: Uuid, since: DateTime<Utc>) -> Result<Routing> {
     let counts = sqlx::query!(
-        r#"SELECT count(DISTINCT run_id) FILTER (WHERE step = 'routed') AS "decisions!",
+        r#"SELECT count(DISTINCT run_id) FILTER (WHERE step = 'routed' AND reason NOT LIKE 'override:%') AS "decisions!",
                   count(DISTINCT run_id) FILTER (WHERE step = 'routed' AND reason LIKE 'rules:%') AS "rules!",
                   count(*) FILTER (WHERE step = 'fallback') AS "fallbacks!",
                   count(*) FILTER (WHERE step = 'escalation') AS "escalations!"

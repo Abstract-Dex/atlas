@@ -139,6 +139,8 @@ impl Metered {
     /// The ledger entry for an attempt on the run's current model.
     fn entry(&self, usage: Usage, error: Option<String>) -> Entry {
         let mut run = self.run.lock().unwrap();
+        // A pinned call was never classified, so it records no task type or difficulty.
+        let classified = self.call.pinned.is_none();
         Entry {
             id: run.first_entry.take().unwrap_or_else(Uuid::new_v4),
             workspace_id: self.call.workspace_id,
@@ -147,14 +149,14 @@ impl Metered {
             completion_tokens: usage.completion_tokens,
             cost: usage.cost,
             origin: self.call.origin,
-            task_type: Some(self.decision.task_type.as_str().into()),
+            task_type: classified.then(|| self.decision.task_type.as_str().into()),
             agent_role: self.call.role.as_str().into(),
             tier: Some(run.tier.as_str().into()),
             reason: run.reason.clone(),
             step: run.step.as_str().into(),
             error,
             run_id: Some(self.decision.id),
-            difficulty: Some(self.decision.difficulty),
+            difficulty: classified.then_some(self.decision.difficulty),
         }
     }
 

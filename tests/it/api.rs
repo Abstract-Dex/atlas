@@ -81,6 +81,11 @@ async fn the_model_field_routes_with_auto_pins_a_pool_model_and_refuses_others()
     let entries = ledger(&t, workspace).await;
     assert!(entries.iter().all(|e| e.purpose == "chat" && e.model == "acme/large-tools"), "every call is pinned, and Jev is not asked: {entries:?}");
     assert!(entries.iter().all(|e| e.reason.contains("override")), "the reason says so");
+    let classified: i64 = sqlx::query_scalar("SELECT count(*) FROM ledger_entries WHERE task_type IS NOT NULL OR difficulty IS NOT NULL")
+        .fetch_one(&t.app.db)
+        .await
+        .unwrap();
+    assert_eq!(classified, 0, "a pinned call was never classified, so it records no task type or difficulty");
 
     t.openrouter.reply([Reply::Text("No retrieval.".into()), Reply::Text("Hi!".into())]);
     assert_eq!(complete(&t, &key, ask("auto")).await.status(), 200);

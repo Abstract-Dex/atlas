@@ -11,8 +11,13 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      # The OpenAI-compatible API serves /v1/chat/completions; only its route and module doc may name it.
       - name: Only the Decision Gateway calls a model
-        run: "! grep -rnE 'OpenAIConfig|chat/completions|rig_core::providers' src --include='*.rs' | grep -v '^src/gateway/'"
+        run: |
+          ! grep -rnE 'OpenAIConfig|chat/completions|rig_core::providers' src --include='*.rs' \
+            | grep -v '^src/gateway/' \
+            | grep -vE '^src/web/api\.rs:[0-9]+:(//!|.*\.route\("/v1/chat/completions")'
+
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: scripts/fetch-models.sh
       # No ATLAS_* variables here, so the integration tests start their own containers.

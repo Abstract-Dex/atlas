@@ -6,7 +6,7 @@
   <h1 class="text-xl font-semibold">Routing</h1>
   {% call m::period(days, periods) %}{% endcall %}
 </div>
-<p class="mt-2 text-sm text-slate-600">How the Decision Gateway routed this workspace's calls in the last {{ days }} days, from the ledger.</p>
+<p class="mt-2 text-sm text-slate-600">How the Decision Gateway routed this workspace's calls in the last {{ days }} days, from the ledger. Runs pinned by the model override aren't routed, so only their calls are counted, under top pool models.</p>
 
 <dl class="mt-6 grid grid-cols-3 gap-4 text-sm">
   <div class="rounded-lg bg-white p-4 shadow"><dt class="text-slate-500">Routed runs</dt><dd class="text-2xl tabular-nums" data-stat="decisions">{{ routing.decisions }}</dd></div>

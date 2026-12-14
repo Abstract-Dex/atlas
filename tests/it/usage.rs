@@ -111,6 +111,12 @@ async fn routing_counts_fallbacks_escalations_and_refusals_as_the_ledger_records
         Entry { run_id: Some(rules), step: "fallback".into(), ..entry(research, "acme/medium-vision", "0.02") },
         Entry { run_id: Some(escalated), task_type: Some("summarize".into()), difficulty: Some(0.25), ..entry(research, "acme/small-tools", "0") },
         Entry { run_id: Some(escalated), step: "escalation".into(), reason: escalation.into(), ..entry(research, "acme/large-tools", "0.05") },
+        Entry {
+            reason: "override: pinned to acme/small-tools → small".into(),
+            task_type: None,
+            difficulty: None,
+            ..entry(research, "acme/small-tools", "0")
+        },
     ];
     for seeded in &seeded {
         ledger::record(&t.app.db, seeded).await.unwrap();
@@ -121,7 +127,7 @@ async fn routing_counts_fallbacks_escalations_and_refusals_as_the_ledger_records
     monthly_cap::record_refusal(&t.app.db, research, "unservable", "captioner", "image input").await.unwrap();
 
     let routing = page(&t, &client, "/routing").await;
-    assert!(shown(&routing, "data-stat=\"decisions\"").contains(">3"), "three routed runs");
+    assert!(shown(&routing, "data-stat=\"decisions\"").contains(">3"), "three routed runs; a pinned run is not routed");
     assert!(shown(&routing, "data-stat=\"rules\"").contains("1 of 3"), "one routed by rules");
     assert!(shown(&routing, "data-stat=\"fallbacks\"").contains(">1"));
     assert!(shown(&routing, "data-stat=\"escalations\"").contains(">1"));
