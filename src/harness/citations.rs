@@ -58,6 +58,12 @@ pub fn remove(answer: &str, invalid: &[i32]) -> String {
     out
 }
 
+/// The answer without any citation markers, as later turns read it.
+pub fn strip(answer: &str) -> String {
+    let all: Vec<i32> = markers(answer).into_iter().flat_map(|(_, numbers)| numbers).collect();
+    remove(answer, &all)
+}
+
 /// The answer as HTML: text escaped, each cited number a link that opens the viewer at it.
 pub fn render(answer: &str, evidence: &[Evidence]) -> String {
     rewrite(&escape(answer), |numbers| {

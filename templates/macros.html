@@ -13,3 +13,9 @@
 </label>
 <button class="mt-6 w-full rounded bg-slate-900 px-4 py-2 font-medium text-white">{{ submit }}</button>
 {% endmacro %}
+
+{% macro ask_about(document_id) %}
+<form method="post" action="/documents/{{ document_id }}/ask" class="inline">
+  <button class="rounded border border-slate-300 px-2 py-1 text-sm text-slate-700 hover:bg-slate-50">Ask about this document</button>
+</form>
+{% endmacro %}

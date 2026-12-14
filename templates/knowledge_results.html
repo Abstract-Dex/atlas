@@ -1,3 +1,4 @@
+{% import "macros.html" as m %}
 <div class="flex flex-wrap gap-3 text-sm">
   <label>Status
     <select name="status" form="knowledge-search" class="ml-1 rounded border border-slate-300 px-2 py-1">
@@ -27,7 +28,7 @@
 {% if params.q.trim().is_empty() %}
 <table class="mt-4 w-full rounded-lg bg-white text-sm shadow">
   <thead class="text-left text-slate-500">
-    <tr><th class="p-3">Document</th><th>Status</th><th>Uploaded</th><th>Pages</th><th>Tags</th></tr>
+    <tr><th class="p-3">Document</th><th>Status</th><th>Uploaded</th><th>Pages</th><th>Tags</th><th><span class="sr-only">Actions</span></th></tr>
   </thead>
   <tbody>
     {% for document in browse.documents %}
@@ -43,9 +44,10 @@
           <button class="rounded border border-slate-300 px-2 py-1">Save</button>
         </form>
       </td>
+      <td class="py-3 pr-3">{% if document.status == "indexed" %}{% call m::ask_about(document.id) %}{% endcall %}{% endif %}</td>
     </tr>
     {% else %}
-    <tr><td colspan="5" class="p-3 text-slate-500">No documents match. Upload PDFs in the Pipeline tab.</td></tr>
+    <tr><td colspan="6" class="p-3 text-slate-500">No documents match. Upload PDFs in the Pipeline tab.</td></tr>
     {% endfor %}
   </tbody>
 </table>
@@ -53,7 +55,10 @@
 <ol class="mt-4 space-y-4">
   {% for group in matches %}
   <li class="rounded-lg bg-white p-4 shadow" data-document="{{ group.document_id }}">
-    <h2 class="font-medium">{{ group.filename }}</h2>
+    <div class="flex items-baseline justify-between gap-4">
+      <h2 class="font-medium">{{ group.filename }}</h2>
+      {% call m::ask_about(group.document_id) %}{% endcall %}
+    </div>
     <ol class="mt-2 divide-y divide-slate-100 text-sm">
       {% for hit in group.passages %}
       <li>

@@ -3,7 +3,9 @@
 //! A conversation belongs to a workspace and is private to the user who
 //! started it, so every query filters by both. Each user message is followed
 //! by an assistant reply; the reply's id identifies the turn, and the ledger
-//! entries of the calls that wrote it point at that id.
+//! entries of the calls that wrote it point at that id. A conversation may
+//! have a Scope, the documents it is limited to, fixed when it is created.
+//! It also keeps a summary of its oldest answered messages for the Harness's memory.
 
 use anyhow::Result;
 use sqlx::{PgConnection, PgPool};
@@ -14,6 +16,8 @@ use uuid::Uuid;
 pub struct Conversation {
     pub id: Uuid,
     pub title: String,
+    /// The documents it is limited to; `None` for the whole workspace.
+    pub scope: Option<Vec<Uuid>>,
 }
 
 /// One message; an assistant message is a turn.
@@ -28,12 +32,31 @@ pub struct Message {
     pub warning: Option<String>,
 }
 
-/// A turn waiting to be answered: its id and the question it answers.
+/// A turn waiting to be answered: its id, its conversation and the question it answers.
 #[derive(Clone, Debug)]
 pub struct Turn {
     pub id: Uuid,
     pub workspace_id: Uuid,
+    pub conversation_id: Uuid,
     pub question: String,
+    /// The conversation's Scope; `None` for the whole workspace.
+    pub scope: Option<Vec<Uuid>>,
+}
+
+/// One answered message, as later turns read it.
+#[derive(Clone, Debug)]
+pub struct Said {
+    /// user or assistant.
+    pub role: String,
+    pub content: String,
+}
+
+/// A conversation's summary of its oldest answered messages.
+#[derive(Clone, Debug, Default)]
+pub struct Summary {
+    pub text: String,
+    /// How many answered messages, from the first, it covers.
+    pub covers: usize,
 }
 
 /// Who is asking: the conversation's workspace and user.
@@ -43,14 +66,15 @@ pub struct Owner {
     pub user_id: Uuid,
 }
 
-/// Starts a conversation titled after its first question.
-pub async fn create(db: &PgPool, owner: Owner, question: &str) -> Result<Uuid> {
-    let title: String = question.chars().take(80).collect();
+/// Starts a conversation with its title (cut to 80 characters) and Scope, if it has one.
+pub async fn create(db: &PgPool, owner: Owner, title: &str, scope: Option<&[Uuid]>) -> Result<Uuid> {
+    let title: String = title.chars().take(80).collect();
     let id = sqlx::query_scalar!(
-        "INSERT INTO conversations (workspace_id, user_id, title) VALUES ($1, $2, $3) RETURNING id",
+        "INSERT INTO conversations (workspace_id, user_id, title, scope) VALUES ($1, $2, $3, $4) RETURNING id",
         owner.workspace_id,
         owner.user_id,
-        title
+        title,
+        scope
     )
     .fetch_one(db)
     .await?;
@@ -61,7 +85,7 @@ pub async fn create(db: &PgPool, owner: Owner, question: &str) -> Result<Uuid> {
 pub async fn list(db: &PgPool, owner: Owner) -> Result<Vec<Conversation>> {
     let rows = sqlx::query_as!(
         Conversation,
-        "SELECT id, title FROM conversations WHERE workspace_id = $1 AND user_id = $2 ORDER BY created_at DESC",
+        "SELECT id, title, scope FROM conversations WHERE workspace_id = $1 AND user_id = $2 ORDER BY created_at DESC",
         owner.workspace_id,
         owner.user_id
     )
@@ -74,7 +98,7 @@ pub async fn list(db: &PgPool, owner: Owner) -> Result<Vec<Conversation>> {
 pub async fn get(db: &PgPool, owner: Owner, id: Uuid) -> Result<Option<Conversation>> {
     let row = sqlx::query_as!(
         Conversation,
-        "SELECT id, title FROM conversations WHERE id = $1 AND workspace_id = $2 AND user_id = $3",
+        "SELECT id, title, scope FROM conversations WHERE id = $1 AND workspace_id = $2 AND user_id = $3",
         id,
         owner.workspace_id,
         owner.user_id
@@ -125,7 +149,7 @@ pub async fn claim(db: &PgPool, owner: Owner, turn_id: Uuid) -> Result<Option<Tu
            FROM conversations c
            WHERE m.id = $1 AND m.status = 'pending' AND c.id = m.conversation_id
              AND c.workspace_id = $2 AND c.user_id = $3
-           RETURNING m.workspace_id,
+           RETURNING m.workspace_id, m.conversation_id, c.scope,
              (SELECT q.content FROM messages q WHERE q.conversation_id = m.conversation_id AND q.role = 'user'
               AND q.created_at < m.created_at ORDER BY q.created_at DESC LIMIT 1) AS "question!""#,
         turn_id,
@@ -134,7 +158,54 @@ pub async fn claim(db: &PgPool, owner: Owner, turn_id: Uuid) -> Result<Option<Tu
     )
     .fetch_optional(db)
     .await?;
-    Ok(row.map(|r| Turn { id: turn_id, workspace_id: r.workspace_id, question: r.question }))
+    Ok(row.map(|r| Turn {
+        id: turn_id,
+        workspace_id: r.workspace_id,
+        conversation_id: r.conversation_id,
+        question: r.question,
+        scope: r.scope,
+    }))
+}
+
+/// The answered messages before `turn`, oldest first: each question with its reply, skipping failed turns.
+pub async fn history(db: &PgPool, turn: &Turn) -> Result<Vec<Said>> {
+    let rows = sqlx::query!(
+        "SELECT id, role, content, status FROM messages
+         WHERE conversation_id = $1 AND created_at < (SELECT created_at FROM messages WHERE id = $2)
+         ORDER BY created_at",
+        turn.conversation_id,
+        turn.id
+    )
+    .fetch_all(db)
+    .await?;
+    let mut said = Vec::new();
+    // Messages come in pairs: a question, then its reply. The last row is this turn's question.
+    for [question, reply] in rows.as_chunks::<2>().0 {
+        if question.role == "user" && reply.role == "assistant" && reply.status == "done" {
+            said.push(Said { role: "user".into(), content: question.content.clone() });
+            said.push(Said { role: "assistant".into(), content: reply.content.clone() });
+        }
+    }
+    Ok(said)
+}
+
+/// The conversation's summary of its oldest answered messages.
+pub async fn summary(db: &PgPool, conversation_id: Uuid) -> Result<Summary> {
+    let row = sqlx::query!("SELECT summary, summarized FROM conversations WHERE id = $1", conversation_id).fetch_one(db).await?;
+    Ok(Summary { text: row.summary, covers: row.summarized as usize })
+}
+
+/// Replaces the conversation's summary.
+pub async fn summarize(db: &PgPool, conversation_id: Uuid, summary: &Summary) -> Result<()> {
+    sqlx::query!(
+        "UPDATE conversations SET summary = $2, summarized = $3 WHERE id = $1",
+        conversation_id,
+        summary.text,
+        summary.covers as i32
+    )
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// One of the owner's turns, whatever its status.

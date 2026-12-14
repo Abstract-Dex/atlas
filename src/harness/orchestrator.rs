@@ -20,11 +20,12 @@ use crate::{app::App, conversations::Turn, evidence::EvidenceSet, gateway::Role}
 const INSTRUCTION: &str = "You are the orchestrator for Atlas, a document assistant. You plan how to answer the \
 user's message; you never write the answer yourself. For a question the user's documents may answer, call \
 ask_knowledge_agent with what to find; call it again with a different request if the first one found too little. \
-For greetings, thanks and other small talk, call no tool. When the evidence is gathered, or none is needed, reply \
+Earlier messages are context: write each request so it stands on its own, naming what the user's message refers \
+to. For greetings, thanks and other small talk, call no tool. When the evidence is gathered, or none is needed, reply \
 with one short line.";
 
-/// Plans the turn and runs the sub-agents it delegates to, which add to `evidence`.
-pub async fn orchestrate(app: &App, turn: &Turn, evidence: &EvidenceSet, trace: &Trace) -> anyhow::Result<()> {
+/// Plans the turn, with its `memory` of the conversation, and runs the sub-agents it delegates to, which add to `evidence`.
+pub async fn orchestrate(app: &App, turn: &Turn, memory: &str, evidence: &EvidenceSet, trace: &Trace) -> anyhow::Result<()> {
     let routed = route_tools(app, turn, Role::Orchestrator, INSTRUCTION).await?;
     let step = trace.agent(None, Role::Orchestrator, &routed).await;
     let failure = Arc::new(Mutex::new(None));
@@ -40,7 +41,8 @@ pub async fn orchestrate(app: &App, turn: &Turn, evidence: &EvidenceSet, trace: 
         .preamble(INSTRUCTION)
         .tool(trace.wrap(delegate, step))
         .build();
-    let outcome = agent.prompt(turn.question.as_str()).max_turns(MAX_TURNS).await;
+    let prompt = if memory.is_empty() { turn.question.clone() } else { format!("{memory}\nThe user's message: {}", turn.question) };
+    let outcome = agent.prompt(prompt).max_turns(MAX_TURNS).await;
     let failed = failure.lock().unwrap().take();
     if let Some(error) = failed {
         trace.end(step, Err(format!("{error:#}"))).await;

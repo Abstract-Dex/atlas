@@ -3,6 +3,8 @@
 //! Asking a question stores it with a pending reply and returns the
 //! conversation page, which opens the turn's stream. The first stream to
 //! claim the turn runs the Harness; a finished turn replays its answer.
+//! "Ask about this document" starts a conversation scoped to one document,
+//! and a scoped conversation names its documents in its header.
 
 use std::convert::Infallible;
 
@@ -25,6 +27,7 @@ use super::{WebError, workspaces::InWorkspace};
 use crate::{
     app::App,
     conversations::{self, Conversation, Message, Owner},
+    documents,
     evidence::{self, Evidence},
     harness,
     ledger::{self, TurnLabel},
@@ -37,6 +40,7 @@ pub fn routes() -> Router<App> {
         .route("/chat/{id}", get(show))
         .route("/chat/{id}/messages", post(ask))
         .route("/chat/turns/{id}/stream", get(stream_turn))
+        .route("/documents/{id}/ask", post(ask_about))
 }
 
 impl InWorkspace {
@@ -51,6 +55,8 @@ struct ChatPage {
     shell: InWorkspace,
     conversations: Vec<Conversation>,
     current: Option<Conversation>,
+    /// The current conversation's Scope: each document's id and filename; empty for the whole workspace.
+    scope: Vec<(Uuid, String)>,
     /// Each message, with its rendered reply (or a failed turn's trace) when it has ended.
     messages: Vec<(Message, Option<String>)>,
 }
@@ -100,7 +106,7 @@ struct Question {
 
 async fn index(State(app): State<App>, shell: InWorkspace) -> Result<Html<String>, WebError> {
     let conversations = conversations::list(&app.db, shell.owner()).await?;
-    Ok(Html(ChatPage { shell, conversations, current: None, messages: vec![] }.render()?))
+    Ok(Html(ChatPage { shell, conversations, current: None, scope: vec![], messages: vec![] }.render()?))
 }
 
 async fn start(State(app): State<App>, shell: InWorkspace, Form(form): Form<Question>) -> Result<Response, WebError> {
@@ -108,7 +114,7 @@ async fn start(State(app): State<App>, shell: InWorkspace, Form(form): Form<Ques
     if question.is_empty() {
         return Ok(Redirect::to("/chat").into_response());
     }
-    let id = conversations::create(&app.db, shell.owner(), question).await?;
+    let id = conversations::create(&app.db, shell.owner(), question, None).await?;
     conversations::ask(&app.db, shell.workspace.id, id, question).await?;
     Ok(Redirect::to(&format!("/chat/{id}")).into_response())
 }
@@ -126,8 +132,24 @@ async fn show(State(app): State<App>, shell: InWorkspace, Path(id): Path<Uuid>) 
         };
         messages.push((message, reply));
     }
+    let mut scope = Vec::new();
+    for document_id in current.scope.iter().flatten() {
+        if let Some(document) = documents::get(&app.db, shell.workspace.id, *document_id).await? {
+            scope.push((document.id, document.filename));
+        }
+    }
     let conversations = conversations::list(&app.db, shell.owner()).await?;
-    Ok(Html(ChatPage { shell, conversations, current: Some(current), messages }.render()?).into_response())
+    Ok(Html(ChatPage { shell, conversations, current: Some(current), scope, messages }.render()?).into_response())
+}
+
+/// "Ask about this document": a new conversation scoped to it, ready for the first question.
+async fn ask_about(State(app): State<App>, shell: InWorkspace, Path(id): Path<Uuid>) -> Result<Response, WebError> {
+    let Some(document) = documents::get(&app.db, shell.workspace.id, id).await? else {
+        return Ok(StatusCode::NOT_FOUND.into_response());
+    };
+    let title = format!("About {}", document.filename);
+    let conversation = conversations::create(&app.db, shell.owner(), &title, Some(&[document.id])).await?;
+    Ok(Redirect::to(&format!("/chat/{conversation}")).into_response())
 }
 
 async fn ask(

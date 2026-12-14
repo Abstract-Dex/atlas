@@ -13,6 +13,12 @@
   <section>
     {% if let Some(current) = current %}
     <h1 class="text-lg font-semibold">{{ current.title }}</h1>
+    {% if !scope.is_empty() %}
+    <p class="scope mt-1 text-sm text-slate-600">Scope:
+      {% for (id, filename) in scope %}<a href="/documents/{{ id }}/view" class="font-medium text-slate-800 hover:underline">{{ filename }}</a>{% if !loop.last %}, {% endif %}{% endfor %}
+      <span class="text-slate-500">· answers search only {% if scope.len() == 1 %}this document{% else %}these documents{% endif %}</span>
+    </p>
+    {% endif %}
     <ol class="mt-4 space-y-4">
       {% for (message, reply) in messages %}
       {% if message.role == "user" %}
@@ -40,7 +46,7 @@
     <h1 class="text-lg font-semibold">Ask a question</h1>
     <form method="post" action="/chat" class="mt-4 flex gap-2">
     {% endif %}
-      <textarea name="question" required rows="2" placeholder="Ask about your documents…" class="flex-1 rounded border border-slate-300 px-3 py-2"></textarea>
+      <textarea name="question" required rows="2" placeholder="{% if scope.is_empty() %}Ask about your documents…{% else %}Ask about this document…{% endif %}" class="flex-1 rounded border border-slate-300 px-3 py-2"></textarea>
       <button class="rounded bg-slate-900 px-4 py-2 text-white">Send</button>
     </form>
   </section>

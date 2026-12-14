@@ -137,9 +137,14 @@ impl Passages {
         Ok(())
     }
 
-    /// Dense and BM25 search over one workspace's passages, fused with RRF in Qdrant.
-    pub async fn search(&self, workspace_id: Uuid, query: &str, dense: Vec<f32>, limit: u64) -> Result<Vec<Hit>> {
-        let workspace = Filter::must([Condition::matches("workspace_id", workspace_id.to_string())]);
+    /// Dense and BM25 search over one workspace's passages, optionally only within the documents
+    /// `within` lists, fused with RRF in Qdrant.
+    pub async fn search(&self, workspace_id: Uuid, query: &str, dense: Vec<f32>, within: Option<&[Uuid]>, limit: u64) -> Result<Vec<Hit>> {
+        let mut conditions = vec![Condition::matches("workspace_id", workspace_id.to_string())];
+        if let Some(ids) = within {
+            conditions.push(Condition::matches("document_id", ids.iter().map(Uuid::to_string).collect::<Vec<_>>()));
+        }
+        let workspace = Filter::must(conditions);
         let request = QueryPointsBuilder::new(&self.collection)
             .add_prefetch(PrefetchQueryBuilder::default().query(Query::new_nearest(dense)).using(DENSE).filter(workspace.clone()).limit(CANDIDATES))
             .add_prefetch(

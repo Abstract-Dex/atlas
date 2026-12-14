@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO conversations (workspace_id, user_id, title) VALUES ($1, $2, $3) RETURNING id",
+  "query": "INSERT INTO conversations (workspace_id, user_id, title, scope) VALUES ($1, $2, $3, $4) RETURNING id",
   "describe": {
     "columns": [
       {
@@ -19,12 +19,13 @@
       "Left": [
         "Uuid",
         "Uuid",
-        "Text"
+        "Text",
+        "UuidArray"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "4b8dfe32a223ab6bcc3f7aaebdfecc47cd60ba9a590eb252e06b06af6259199a"
+  "hash": "2acc8c9c4ecd8b6ef49e51da0b1b915536f57d0785c197e1bae0a879556c7ddf"
 }

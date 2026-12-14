@@ -1,9 +1,13 @@
 {% extends "layout.html" %}
+{% import "macros.html" as m %}
 {% block title %}{{ document.filename }} · {{ shell.workspace.name }} · Atlas{% endblock %}
 {% block main %}
 <div class="flex items-baseline justify-between">
   <h1 class="text-xl font-semibold">{{ document.filename }}</h1>
-  <a href="/knowledge" class="text-sm text-slate-600 hover:text-slate-900">Back to Knowledge</a>
+  <div class="flex items-baseline gap-4">
+    {% call m::ask_about(document.id) %}{% endcall %}
+    <a href="/knowledge" class="text-sm text-slate-600 hover:text-slate-900">Back to Knowledge</a>
+  </div>
 </div>
 <div id="viewer" class="mt-6 space-y-4" data-original="/documents/{{ document.id }}/original" data-start="{{ start_page }}">
   {% for page in pages %}

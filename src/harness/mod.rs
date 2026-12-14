@@ -5,10 +5,13 @@
 //! gather the turn's evidence set; then the writer answers from the question
 //! and that evidence only. Each agent run gets its own routing decision from
 //! the Decision Gateway; the orchestrator's and the knowledge agent's runs
-//! are each limited to five model calls.
+//! are each limited to five model calls. Before they run, the turn recalls
+//! the conversation so far (see `memory`); retrieval runs again every turn,
+//! within the conversation's Scope.
 
 mod citations;
 mod knowledge;
+mod memory;
 mod orchestrator;
 mod trace;
 mod writer;
@@ -114,9 +117,10 @@ pub fn answer(app: App, turn: Turn) -> mpsc::UnboundedReceiver<Event> {
 async fn run(app: &App, turn: &Turn, tx: &mpsc::UnboundedSender<Event>) -> anyhow::Result<(writer::Written, Vec<Evidence>)> {
     let gathered = EvidenceSet::default();
     let trace = Trace::new(app, turn, tx);
-    orchestrator::orchestrate(app, turn, &gathered, &trace).await?;
+    let memory = memory::recall(app, turn, &trace).await?;
+    orchestrator::orchestrate(app, turn, &memory, &gathered, &trace).await?;
     let items = gathered.items();
-    let written = writer::write(app, turn, &items, gathered.searched(), &trace, tx).await?;
+    let written = writer::write(app, turn, &memory, &items, gathered.searched(), &trace, tx).await?;
     Ok((written, items))
 }
 

@@ -12,6 +12,7 @@ mod fallback;
 mod gateway;
 mod harness;
 mod jobs;
+mod memory;
 mod monthly_cap;
 mod onboarding;
 mod pipeline;

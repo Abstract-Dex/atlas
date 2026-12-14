@@ -47,14 +47,14 @@ async fn fused_retrieval_finds_paraphrases_and_rare_terms_within_one_workspace()
     index(&t, mine, PASSAGES).await;
     index(&t, theirs, &["Reactor coolant pump seal ZX-4471 also appears in the other workspace's manual."]).await;
 
-    let paraphrase = search_knowledge(&t.app, mine, "storms caused floods that isolated towns", 3).await.unwrap();
+    let paraphrase = search_knowledge(&t.app, mine, "storms caused floods that isolated towns", None, 3).await.unwrap();
     assert!(paraphrase[0].passage.text.starts_with("Heavy rain"), "dense finds the paraphrase: {:?}", paraphrase[0].passage.text);
 
-    let rare = search_knowledge(&t.app, mine, "ZX-4471", 3).await.unwrap();
+    let rare = search_knowledge(&t.app, mine, "ZX-4471", None, 3).await.unwrap();
     assert!(rare[0].passage.text.contains("ZX-4471"), "BM25 finds the exact term");
     assert_eq!(rare[0].passage.regions[0].page, 1, "hits carry their regions");
 
-    let all = search_knowledge(&t.app, mine, "ZX-4471 reactor manual", 20).await.unwrap();
+    let all = search_knowledge(&t.app, mine, "ZX-4471 reactor manual", None, 20).await.unwrap();
     assert!(all.iter().all(|hit| hit.passage.workspace_id == mine), "never another workspace's passages");
     t.cleanup().await;
 }

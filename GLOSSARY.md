@@ -87,7 +87,7 @@ The nested record of a turn's steps, each agent run and tool call with its routi
 _Avoid_: Log, timeline, activity
 
 **Agent run**:
-One run of one agent (orchestrator, knowledge agent or writer) within a turn, with its own routing decision; the ledger records which agent run each model call served.
+One run of one agent (orchestrator, knowledge agent, writer or summarizer) within a turn, with its own routing decision; the ledger records which agent run each model call served.
 _Avoid_: Invocation, session
 
 **Step**:

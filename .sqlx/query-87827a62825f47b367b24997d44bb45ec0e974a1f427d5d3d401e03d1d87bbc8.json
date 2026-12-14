@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, title FROM conversations WHERE id = $1 AND workspace_id = $2 AND user_id = $3",
+  "query": "SELECT id, title, scope FROM conversations WHERE workspace_id = $1 AND user_id = $2 ORDER BY created_at DESC",
   "describe": {
     "columns": [
       {
@@ -24,19 +24,30 @@
             "name": "title"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "scope",
+        "type_info": "UuidArray",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "scope"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid",
         "Uuid",
         "Uuid"
       ]
     },
     "nullable": [
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "d52051da7d7c17857f02a52acae098f9238f290c25773d73b7ea79c40a058760"
+  "hash": "87827a62825f47b367b24997d44bb45ec0e974a1f427d5d3d401e03d1d87bbc8"
 }

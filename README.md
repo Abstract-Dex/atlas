@@ -50,6 +50,10 @@ Every **citation** is checked against the evidence set. If the answer cites a nu
 
 While a turn runs, the Chat tab shows its **trace** live: each agent's step as it is routed (its model and routing reason) and as it ends (tokens, cost and time), with every tool call nested under the agent that made it, its arguments, and what it returned. The trace is stored in Postgres with the turn, and every past reply has it, collapsed, above the answer. An agent step's tokens and cost are read from the ledger, which records the agent run each model call served.
 
+A conversation has many turns, and the conversation list shows only your own. Each turn gets the earlier answered messages as text, for the orchestrator and the writer, without their citation markers, while retrieval runs again every turn. The newest messages that fit in about 2,000 tokens are kept word for word. Older ones are folded into a stored summary by the **summarizer**, an agent run routed through the Decision Gateway like the others, so its calls appear in the trace and the ledger. Each message is folded once.
+
+A conversation can have a **scope**: the documents it is limited to, fixed when it starts and shown in its header. Every knowledge tool then searches and reads only those documents. **Ask about this document**, in the Knowledge tab and in the viewer, starts a conversation scoped to that document.
+
 The Chat tab streams the writer's answer, then replaces it with the finished reply: each citation links to the viewer at the cited passage's regions, the cited evidence is listed under the answer, and a label shows the writer's model, its routing reason, and the turn's tokens and cost.
 
 ## Documents and the Pipeline tab

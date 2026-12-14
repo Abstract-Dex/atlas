@@ -18,10 +18,10 @@ use crate::{
     qdrant::Hit,
 };
 
-/// The workspace's passages that best match `query`, best first.
-pub async fn search_knowledge(app: &App, workspace_id: Uuid, query: &str, limit: u64) -> Result<Vec<Hit>> {
+/// The workspace's passages that best match `query`, optionally only within the documents `within` lists, best first.
+pub async fn search_knowledge(app: &App, workspace_id: Uuid, query: &str, within: Option<&[Uuid]>, limit: u64) -> Result<Vec<Hit>> {
     let dense = embed_query(app, query).await?;
-    app.passages.search(workspace_id, query, dense, limit).await
+    app.passages.search(workspace_id, query, dense, within, limit).await
 }
 
 /// One document's passages that matched a people's search.
