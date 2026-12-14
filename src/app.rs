@@ -9,7 +9,7 @@ use std::{future::Future, time::Duration};
 use anyhow::Result;
 use sqlx::PgPool;
 
-use crate::{config::Config, db, meili::Search, openrouter::OpenRouter, qdrant::Passages, storage::Storage};
+use crate::{config::Config, db, gateway::Gateway, meili::Search, openrouter::OpenRouter, qdrant::Passages, storage::Storage};
 
 /// Connected handles on every service, shared by request handlers and workers.
 #[derive(Clone)]
@@ -20,6 +20,7 @@ pub struct App {
     pub passages: Passages,
     pub search: Search,
     pub openrouter: OpenRouter,
+    pub gateway: Gateway,
 }
 
 impl App {
@@ -33,7 +34,8 @@ impl App {
         let search = Search::new(&config.meili_url, config.meili_key.clone(), &config.prefix)?;
         retry("meilisearch", || search.ensure_indexes()).await?;
         let openrouter = OpenRouter::new(&config.openrouter_url);
-        Ok(Self { config, db, storage, passages, search, openrouter })
+        let gateway = Gateway::new(&config, db.clone());
+        Ok(Self { config, db, storage, passages, search, openrouter, gateway })
     }
 }
 

@@ -1,0 +1,57 @@
+{% extends "layout.html" %}
+{% block title %}Chat · {{ shell.workspace.name }} · Atlas{% endblock %}
+{% block main %}
+<div class="grid grid-cols-[14rem_1fr] gap-6">
+  <aside class="text-sm">
+    <a href="/chat" class="block rounded bg-slate-900 px-3 py-2 text-center text-white">New conversation</a>
+    <ul class="mt-4 space-y-1">
+      {% for c in conversations %}
+      <li><a href="/chat/{{ c.id }}" class="block truncate rounded px-2 py-1 hover:bg-slate-100">{{ c.title }}</a></li>
+      {% endfor %}
+    </ul>
+  </aside>
+  <section>
+    {% if let Some(current) = current %}
+    <h1 class="text-lg font-semibold">{{ current.title }}</h1>
+    <ol class="mt-4 space-y-4">
+      {% for (message, label) in messages %}
+      {% if message.role == "user" %}
+      <li class="ml-auto max-w-[80%] rounded-lg bg-slate-900 px-4 py-2 text-white whitespace-pre-wrap">{{ message.content }}</li>
+      {% else %}
+      <li class="max-w-[90%] rounded-lg bg-white px-4 py-3 shadow">
+        {% if message.status == "pending" || message.status == "running" %}
+        <div class="answer whitespace-pre-wrap" data-stream="/chat/turns/{{ message.id }}/stream"></div>
+        {% else if message.status == "failed" %}
+        <p class="text-sm text-red-700" role="alert">{{ message.error.as_deref().unwrap_or("This turn failed.") }}</p>
+        {% else %}
+        <div class="answer whitespace-pre-wrap">{{ message.content }}</div>
+        {% endif %}
+        {% if let Some(label) = label %}{% include "reply_label.html" %}{% endif %}
+      </li>
+      {% endif %}
+      {% endfor %}
+    </ol>
+    <form method="post" action="/chat/{{ current.id }}/messages" class="mt-6 flex gap-2">
+    {% else %}
+    <h1 class="text-lg font-semibold">Ask a question</h1>
+    <form method="post" action="/chat" class="mt-4 flex gap-2">
+    {% endif %}
+      <textarea name="question" required rows="2" placeholder="Ask about your documents…" class="flex-1 rounded border border-slate-300 px-3 py-2"></textarea>
+      <button class="rounded bg-slate-900 px-4 py-2 text-white">Send</button>
+    </form>
+  </section>
+</div>
+<script>
+  for (const answer of document.querySelectorAll("[data-stream]")) {
+    const source = new EventSource(answer.dataset.stream);
+    source.addEventListener("token", (e) => { answer.textContent += e.data; });
+    source.addEventListener("done", (e) => { answer.insertAdjacentHTML("afterend", e.data); source.close(); });
+    source.addEventListener("failed", (e) => {
+      answer.textContent = "";
+      answer.insertAdjacentHTML("afterend", '<p class="text-sm text-red-700" role="alert"></p>');
+      answer.nextElementSibling.textContent = e.data;
+      source.close();
+    });
+  }
+</script>
+{% endblock %}

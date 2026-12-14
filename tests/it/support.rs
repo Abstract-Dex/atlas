@@ -3,9 +3,7 @@
 //! Each test gets its own Postgres schema and its own `atlas_t…` prefix for
 //! Qdrant and Meilisearch, so tests can run in parallel on shared services.
 
-use std::sync::{Arc, Mutex, OnceLock};
-
-use serde_json::Value;
+use std::sync::OnceLock;
 
 use atlas::{
     app::App,
@@ -13,6 +11,7 @@ use atlas::{
 };
 // Schema names are generated here from a UUID, never from input.
 use sqlx::{AssertSqlSafe, Connection};
+pub use crate::stub::OpenRouterStub;
 use testcontainers::{
     GenericImage, ImageExt,
     core::{IntoContainerPort, WaitFor},
@@ -195,51 +194,28 @@ pub async fn signed_in(t: &TestApp) -> reqwest::Client {
 /// The pool `create_workspace` picks: one fixture model per tier.
 pub const POOL: &[&str] = &["acme/small-tools", "acme/medium-vision", "acme/large-tools"];
 
-/// OpenRouter stubbed at the HTTP boundary.
-pub struct OpenRouterStub {
-    pub url: String,
-    models: Arc<Mutex<Vec<Value>>>,
+/// A ledger entry as the tests read it back.
+#[allow(dead_code)]
+#[derive(Debug, sqlx::FromRow)]
+pub struct LedgerRow {
+    pub id: uuid::Uuid,
+    pub model: String,
+    pub prompt_tokens: i32,
+    pub completion_tokens: i32,
+    pub cost: rust_decimal::Decimal,
+    pub purpose: String,
+    pub origin_id: uuid::Uuid,
+    pub task_type: String,
+    pub agent_role: String,
+    pub tier: String,
+    pub reason: String,
 }
 
-impl OpenRouterStub {
-    /// Adds a model to the catalog the stub serves.
-    pub fn add_model(&self, model: Value) {
-        self.models.lock().unwrap().push(model);
-    }
-
-    /// Removes a model from the catalog the stub serves.
-    pub fn remove_model(&self, id: &str) {
-        self.models.lock().unwrap().retain(|m| m["id"] != id);
-    }
-
-    /// Gives a model an expiry date.
-    pub fn expire_model(&self, id: &str, date: &str) {
-        for model in self.models.lock().unwrap().iter_mut().filter(|m| m["id"] == id) {
-            model["expiration_date"] = date.into();
-        }
-    }
-
-    async fn spawn() -> Self {
-        use axum::{Json, Router, extract::State, http::HeaderMap, http::StatusCode, routing::get};
-        async fn key(headers: HeaderMap) -> StatusCode {
-            let bearer = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
-            match bearer.strip_prefix("Bearer ") {
-                Some(key) if key.starts_with(VALID_KEY) => StatusCode::OK,
-                _ => StatusCode::UNAUTHORIZED,
-            }
-        }
-        async fn list_models(State(models): State<Arc<Mutex<Vec<Value>>>>) -> Json<Value> {
-            Json(serde_json::json!({ "data": *models.lock().unwrap() }))
-        }
-        let fixture: Value = serde_json::from_str(include_str!("../fixtures/openrouter-models.json")).unwrap();
-        let models = Arc::new(Mutex::new(fixture["data"].as_array().unwrap().clone()));
-        let router = Router::new()
-            .route("/api/v1/key", get(key))
-            .route("/api/v1/models", get(list_models))
-            .with_state(models.clone());
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/api/v1", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-        Self { url, models }
-    }
+/// The workspace's ledger, oldest first.
+pub async fn ledger(t: &TestApp, workspace_id: uuid::Uuid) -> Vec<LedgerRow> {
+    sqlx::query_as("SELECT * FROM ledger_entries WHERE workspace_id = $1 ORDER BY created_at")
+        .bind(workspace_id)
+        .fetch_all(&t.app.db)
+        .await
+        .unwrap()
 }

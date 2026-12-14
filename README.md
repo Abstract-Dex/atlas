@@ -33,6 +33,12 @@ Atlas fetches OpenRouter's catalog on startup and on **Refresh models**. Each wo
 
 Pool models are sorted by price into thirds, the small, medium and large **tiers**. A pin in Settings overrides the automatic tier. A request for an empty tier moves up to the next tier with a model. A model that OpenRouter removes or that passes its expiry date is shown as unavailable and is never used.
 
+## Chat and the Decision Gateway
+
+Every model call goes through the **Decision Gateway**, the only code that calls a model. For each agent run it picks a model from the workspace's pool and hands back a rig completion model bound to it. Every call through that model is recorded as a **ledger entry**: the model, tokens, the cost OpenRouter reports, the task type, agent role, tier, origin and routing reason.
+
+The Chat tab streams the writer's answer. Each reply shows a label with the model, the routing reason, tokens and cost.
+
 ## Development
 
 Every service location can be overridden with an `ATLAS_*` variable, so `cargo run -- serve` and the tests can use services that are already running:

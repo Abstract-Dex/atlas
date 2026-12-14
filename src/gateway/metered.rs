@@ -1,0 +1,109 @@
+//! The transport every gateway model call goes through.
+//!
+//! It wraps rig's HTTP transport for OpenRouter's chat wire. On the way out
+//! it asks OpenRouter for usage accounting; on the way back it watches the
+//! reply's frames for the `usage` object (tokens and `cost`) and writes the
+//! call's ledger entry from it.
+
+use std::{str::FromStr, sync::Arc};
+
+use futures::StreamExt;
+use rig_core::{
+    driver::{Exchange, Opening, Transport},
+    http_client::DynHttpClient,
+    providers::openai::wire::Chat,
+    wire::{Body, Encoded, WireFrame},
+};
+use rust_decimal::Decimal;
+use serde_json::Value;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::{Call, Decision};
+use crate::ledger::{self, Entry};
+
+/// Sends a routed agent's calls and records each one in the ledger.
+#[derive(Clone)]
+pub struct Metered {
+    db: PgPool,
+    http: DynHttpClient,
+    call: Arc<Call>,
+    decision: Decision,
+}
+
+/// What OpenRouter reported about one reply.
+#[derive(Debug)]
+struct Usage {
+    model: Option<String>,
+    prompt_tokens: i32,
+    completion_tokens: i32,
+    cost: Decimal,
+}
+
+impl Metered {
+    pub(super) fn new(db: PgPool, http: DynHttpClient, call: Arc<Call>, decision: Decision) -> Self {
+        Self { db, http, call, decision }
+    }
+
+    fn entry(&self, usage: Usage) -> Entry {
+        Entry {
+            id: Uuid::new_v4(),
+            workspace_id: self.call.workspace_id,
+            model: usage.model.unwrap_or_else(|| self.decision.model.clone()),
+            prompt_tokens: usage.prompt_tokens,
+            completion_tokens: usage.completion_tokens,
+            cost: usage.cost,
+            origin: self.call.origin,
+            task_type: self.decision.task_type.as_str().into(),
+            agent_role: self.call.role.as_str().into(),
+            tier: self.decision.tier.as_str().into(),
+            reason: self.decision.reason.clone(),
+        }
+    }
+}
+
+impl Transport<Chat> for Metered {
+    fn send(&self, mut payload: Encoded, exchange: Exchange) -> Opening<WireFrame> {
+        if let Body::Bytes(bytes) = payload.request.body_mut()
+            && let Ok(mut body) = serde_json::from_slice::<Value>(bytes)
+        {
+            body["usage"] = serde_json::json!({ "include": true });
+            *bytes = serde_json::to_vec(&body).expect("a JSON value serializes");
+        }
+        let this = self.clone();
+        let opening = Transport::<Chat>::send(&self.http, payload, exchange);
+        Opening::new(async move {
+            let opened = opening.await?;
+            // rig stops reading once it has the whole reply, so the entry is written
+            // as the frame carrying usage passes through, before rig sees it.
+            Ok(opened.map_frames(move |frames| {
+                frames.then(move |frame| {
+                    let this = this.clone();
+                    async move {
+                        if let Ok(frame) = &frame
+                            && let Some(usage) = usage_of(&frame.as_str())
+                            && let Err(error) = ledger::record(&this.db, &this.entry(usage)).await
+                        {
+                            tracing::error!(error = format!("{error:#}"), "could not write a ledger entry");
+                        }
+                        frame
+                    }
+                })
+            }))
+        })
+    }
+}
+
+/// Reads the `usage` object from a reply body or a streamed chunk, if it has one.
+fn usage_of(frame: &str) -> Option<Usage> {
+    let value: Value = serde_json::from_str(frame).ok()?;
+    let usage = value.get("usage")?;
+    let tokens = |field: &str| usage.get(field).and_then(Value::as_i64).unwrap_or(0) as i32;
+    let cost = usage.get("cost").map(|c| Decimal::from_str(&c.to_string()).unwrap_or_default()).unwrap_or_default();
+    Some(Usage {
+        model: value.get("model").and_then(Value::as_str).map(str::to_owned),
+        prompt_tokens: tokens("prompt_tokens"),
+        completion_tokens: tokens("completion_tokens"),
+        cost,
+    })
+}

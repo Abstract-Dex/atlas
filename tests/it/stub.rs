@@ -1,0 +1,139 @@
+//! OpenRouter stubbed at the HTTP boundary: key checks, the catalog, and
+//! scripted chat completions, streamed or whole, with usage and cost.
+
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex},
+};
+
+use axum::{
+    Json, Router,
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use serde_json::{Value, json};
+
+use crate::support::VALID_KEY;
+
+/// What the stub answers to one chat completion.
+#[derive(Clone, Debug)]
+pub enum Reply {
+    Text(String),
+}
+
+/// Tokens and cost every stubbed completion reports.
+pub const PROMPT_TOKENS: i64 = 12;
+pub const COMPLETION_TOKENS: i64 = 4;
+pub const COST: f64 = 0.00042;
+
+#[derive(Default)]
+struct Script {
+    models: Vec<Value>,
+    replies: VecDeque<Reply>,
+    requests: Vec<Value>,
+}
+
+/// A running stub; clones share its state.
+#[derive(Clone)]
+pub struct OpenRouterStub {
+    pub url: String,
+    script: Arc<Mutex<Script>>,
+}
+
+impl OpenRouterStub {
+    pub async fn spawn() -> Self {
+        let fixture: Value = serde_json::from_str(include_str!("../fixtures/openrouter-models.json")).unwrap();
+        let script = Arc::new(Mutex::new(Script {
+            models: fixture["data"].as_array().unwrap().clone(),
+            ..Script::default()
+        }));
+        let router = Router::new()
+            .route("/api/v1/key", get(key))
+            .route("/api/v1/models", get(models))
+            .route("/api/v1/chat/completions", post(completions))
+            .with_state(script.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/api/v1", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        Self { url, script }
+    }
+
+    /// Adds a model to the catalog the stub serves.
+    pub fn add_model(&self, model: Value) {
+        self.script.lock().unwrap().models.push(model);
+    }
+
+    /// Removes a model from the catalog the stub serves.
+    pub fn remove_model(&self, id: &str) {
+        self.script.lock().unwrap().models.retain(|m| m["id"] != id);
+    }
+
+    /// Gives a model an expiry date.
+    pub fn expire_model(&self, id: &str, date: &str) {
+        for model in self.script.lock().unwrap().models.iter_mut().filter(|m| m["id"] == id) {
+            model["expiration_date"] = date.into();
+        }
+    }
+
+    /// Queues replies for the next completions; after them, every reply is "The answer."
+    pub fn reply(&self, replies: impl IntoIterator<Item = Reply>) {
+        self.script.lock().unwrap().replies.extend(replies);
+    }
+
+    /// Every chat completion request received so far.
+    pub fn requests(&self) -> Vec<Value> {
+        self.script.lock().unwrap().requests.clone()
+    }
+}
+
+type Shared = State<Arc<Mutex<Script>>>;
+
+async fn key(headers: HeaderMap) -> StatusCode {
+    let bearer = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
+    match bearer.strip_prefix("Bearer ") {
+        Some(key) if key.starts_with(VALID_KEY) => StatusCode::OK,
+        _ => StatusCode::UNAUTHORIZED,
+    }
+}
+
+async fn models(State(script): Shared) -> Json<Value> {
+    Json(json!({ "data": script.lock().unwrap().models }))
+}
+
+async fn completions(State(script): Shared, Json(request): Json<Value>) -> Response {
+    let reply = {
+        let mut script = script.lock().unwrap();
+        script.requests.push(request.clone());
+        script.replies.pop_front().unwrap_or(Reply::Text("The answer.".into()))
+    };
+    let model = request["model"].as_str().unwrap_or_default().to_string();
+    let usage = json!({
+        "prompt_tokens": PROMPT_TOKENS, "completion_tokens": COMPLETION_TOKENS,
+        "total_tokens": PROMPT_TOKENS + COMPLETION_TOKENS, "cost": COST
+    });
+    let Reply::Text(text) = reply;
+    if request["stream"].as_bool() != Some(true) {
+        return Json(json!({
+            "id": "gen-1", "object": "chat.completion", "created": 1, "model": model,
+            "choices": [{ "index": 0, "message": { "role": "assistant", "content": text }, "finish_reason": "stop" }],
+            "usage": usage
+        }))
+        .into_response();
+    }
+    let chunk = |delta: Value, finish: Value| {
+        json!({ "id": "gen-1", "object": "chat.completion.chunk", "created": 1, "model": model,
+                "choices": [{ "index": 0, "delta": delta, "finish_reason": finish }] })
+    };
+    let mut events = vec![chunk(json!({ "role": "assistant", "content": "" }), Value::Null)];
+    for word in text.split_inclusive(' ') {
+        events.push(chunk(json!({ "content": word }), Value::Null));
+    }
+    let mut last = chunk(json!({}), json!("stop"));
+    last["usage"] = usage;
+    events.push(last);
+    let mut body: String = events.iter().map(|e| format!("data: {e}\n\n")).collect();
+    body.push_str("data: [DONE]\n\n");
+    ([("content-type", "text/event-stream")], body).into_response()
+}

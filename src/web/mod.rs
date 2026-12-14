@@ -4,6 +4,7 @@
 //! no frontend build; static assets are served from the assets directory.
 
 mod auth;
+mod chat;
 mod workspaces;
 
 use askama::Template;
@@ -26,6 +27,7 @@ pub fn router(app: App) -> Router {
         .route("/healthz", get(health))
         .merge(auth::routes())
         .merge(workspaces::routes())
+        .merge(chat::routes())
         .nest_service("/assets", ServeDir::new(&app.config.assets_dir))
         .layer(TraceLayer::new_for_http())
         .with_state(app)

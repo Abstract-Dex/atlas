@@ -7,9 +7,13 @@
 pub mod app;
 pub mod catalog;
 pub mod config;
+pub mod conversations;
 pub mod crypto;
 pub mod db;
+pub mod gateway;
+pub mod harness;
 pub mod init;
+pub mod ledger;
 pub mod meili;
 pub mod openrouter;
 pub mod pool;

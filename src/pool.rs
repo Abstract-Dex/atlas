@@ -68,6 +68,21 @@ pub struct Pool {
     pub models: Vec<PoolModel>,
 }
 
+/// What a call needs from its model; the gateway filters the pool by it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Needs {
+    pub tools: bool,
+    pub vision: bool,
+    /// Tokens the request needs to fit in the context window.
+    pub context: i32,
+}
+
+impl Needs {
+    fn met_by(&self, model: &Model) -> bool {
+        (!self.tools || model.tools) && (!self.vision || model.vision) && model.context_length >= self.context
+    }
+}
+
 /// Why a pool could not be saved.
 #[derive(Debug, PartialEq, Eq)]
 pub enum PoolRefused {
@@ -137,6 +152,16 @@ impl Pool {
         let up = Tier::ALL.into_iter().filter(|t| *t >= wanted);
         let down = Tier::ALL.into_iter().rev().filter(|t| *t < wanted);
         up.chain(down).find(|t| has(*t))
+    }
+
+    /// The cheapest model that meets `needs` in the tier `wanted` resolves to, moving up
+    /// (then down) past tiers with no such model. `None` when no pool model meets `needs`.
+    pub fn pick(&self, wanted: Tier, needs: Needs) -> Option<&PoolModel> {
+        let in_tier = |tier: Tier| self.models.iter().filter(move |m| m.tier == Some(tier) && needs.met_by(&m.model));
+        let up = Tier::ALL.into_iter().filter(|t| *t >= wanted);
+        let down = Tier::ALL.into_iter().rev().filter(|t| *t < wanted);
+        up.chain(down)
+            .find_map(|tier| in_tier(tier).min_by(|a, b| a.model.price().total_cmp(&b.model.price())))
     }
 }
 
@@ -260,6 +285,17 @@ mod tests {
     fn an_empty_top_tier_resolves_downwards() {
         let pool = Pool::new(vec![model("only", 1.0, Some(Tier::Small))]);
         assert_eq!(pool.resolve(Tier::Large), Some(Tier::Small));
+    }
+
+    #[test]
+    fn pick_skips_models_that_miss_a_need() {
+        let mut no_tools = model("no-tools", 2.0, None);
+        no_tools.model.tools = false;
+        let pool = Pool::new(vec![model("cheap", 1.0, None), no_tools, model("dear", 3.0, None)]);
+        let needs = Needs { tools: true, ..Needs::default() };
+        assert_eq!(pool.pick(Tier::Medium, Needs::default()).unwrap().model.id, "no-tools");
+        assert_eq!(pool.pick(Tier::Medium, needs).unwrap().model.id, "dear");
+        assert!(pool.pick(Tier::Small, Needs { vision: true, ..Needs::default() }).is_none());
     }
 
     #[test]
