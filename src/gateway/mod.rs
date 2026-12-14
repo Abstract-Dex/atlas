@@ -24,6 +24,7 @@ pub use metered::Metered;
 use crate::{
     config::Config,
     ledger::{self, Entry, Origin},
+    monthly_cap,
     pool::{Needs, Pool, Tier},
     workspaces,
 };
@@ -131,6 +132,8 @@ pub struct Routed {
 /// Why the gateway would not serve a call.
 #[derive(Debug, thiserror::Error)]
 pub enum GatewayError {
+    #[error("Monthly cap reached: raise it in Settings")]
+    CapReached,
     #[error("No model in the pool can serve this request: it needs {0}.")]
     Unservable(String),
     #[error(transparent)]
@@ -163,6 +166,9 @@ impl Gateway {
 
     /// Routes one agent run or caption and returns a model handle for it.
     pub async fn model(&self, call: Call) -> Result<Routed, GatewayError> {
+        if !check_cap(&self.db, &call).await? {
+            return Err(GatewayError::CapReached);
+        }
         let pool = Pool::load(&self.db, call.workspace_id).await?;
         let policy = workspaces::routing_policy(&self.db, call.workspace_id).await?;
         let key = workspaces::openrouter_key(&self.db, &self.app_key, call.workspace_id).await?;
@@ -217,6 +223,15 @@ impl Gateway {
         ledger::record(&self.db, &entry).await?;
         Ok(answer)
     }
+}
+
+/// Whether the workspace is under its monthly cap; records the refusal when it is not.
+async fn check_cap(db: &PgPool, call: &Call) -> anyhow::Result<bool> {
+    if !monthly_cap::spend(db, call.workspace_id).await?.reached() {
+        return Ok(true);
+    }
+    monthly_cap::record_refusal(db, call.workspace_id, "cap", call.role.as_str(), monthly_cap::REACHED).await?;
+    Ok(false)
 }
 
 fn describe(needs: Needs) -> String {

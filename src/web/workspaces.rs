@@ -19,6 +19,7 @@ use super::{WebError, auth::SignedIn};
 use crate::{
     app::App,
     catalog::{self, Model},
+    monthly_cap::{self, Spend},
     pool::{self, Pool, Tier},
     routing::RoutingPolicy,
     users::{self, User},
@@ -35,6 +36,7 @@ pub fn routes() -> Router<App> {
         .route("/settings/pool", post(save_pool))
         .route("/settings/pool/pin", post(pin))
         .route("/settings/routing-policy", post(set_policy))
+        .route("/settings/monthly-cap", post(set_cap))
         .route("/catalog/refresh", post(refresh_catalog))
 }
 
@@ -54,6 +56,8 @@ pub struct InWorkspace {
     pub user: User,
     pub workspace: Workspace,
     pub workspaces: Vec<Workspace>,
+    /// This month's spend against the cap, for the 80% banner.
+    pub spend: Spend,
 }
 
 impl FromRequestParts<App> for InWorkspace {
@@ -63,10 +67,11 @@ impl FromRequestParts<App> for InWorkspace {
         let signed_in = SignedIn::from_request_parts(parts, app).await?;
         let workspaces = workspaces::list(&app.db, signed_in.user.id).await.map_err(|e| WebError::from(e).into_response())?;
         let current = workspaces.iter().find(|w| Some(w.id) == signed_in.workspace_id).or(workspaces.first());
-        match current {
-            Some(workspace) => Ok(Self { workspace: workspace.clone(), user: signed_in.user, workspaces }),
-            None => Err(Redirect::to("/workspaces/new").into_response()),
-        }
+        let Some(workspace) = current.cloned() else {
+            return Err(Redirect::to("/workspaces/new").into_response());
+        };
+        let spend = monthly_cap::spend(&app.db, workspace.id).await.map_err(|e| WebError::from(e).into_response())?;
+        Ok(Self { workspace, user: signed_in.user, workspaces, spend })
     }
 }
 
@@ -111,6 +116,11 @@ struct PoolForm {
 struct PinForm {
     model: String,
     tier: String,
+}
+
+#[derive(Deserialize)]
+struct CapForm {
+    cap: String,
 }
 
 #[derive(Deserialize)]
@@ -213,6 +223,21 @@ async fn set_policy(State(app): State<App>, shell: InWorkspace, Form(form): Form
         return Ok(StatusCode::UNPROCESSABLE_ENTITY.into_response());
     };
     workspaces::set_routing_policy(&app.db, shell.workspace.id, policy).await?;
+    Ok(Redirect::to("/settings").into_response())
+}
+
+async fn set_cap(State(app): State<App>, shell: InWorkspace, Form(form): Form<CapForm>) -> Result<Response, WebError> {
+    let cap = match form.cap.trim().trim_start_matches('$') {
+        "" => None,
+        text => match text.parse::<rust_decimal::Decimal>() {
+            Ok(cap) if cap >= rust_decimal::Decimal::ZERO => Some(cap),
+            _ => {
+                let page = settings_page(&app, shell, Some("Enter the cap in US dollars, such as 25.".into())).await?;
+                return Ok((StatusCode::UNPROCESSABLE_ENTITY, page).into_response());
+            }
+        },
+    };
+    monthly_cap::set(&app.db, shell.workspace.id, cap).await?;
     Ok(Redirect::to("/settings").into_response())
 }
 

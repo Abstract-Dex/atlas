@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.monthly_cap,\n                  (SELECT COALESCE(SUM(cost), 0) FROM ledger_entries\n                   WHERE workspace_id = w.id AND created_at >= $2) AS \"month_to_date!\"\n           FROM workspaces w WHERE w.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "monthly_cap",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "workspaces",
+            "name": "monthly_cap"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "month_to_date!",
+        "type_info": "Numeric",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      true,
+      null
+    ]
+  },
+  "hash": "6247d754fb35b34d56242823d93568fd7f57ab59c044693e494263b6f72e5ccf"
+}

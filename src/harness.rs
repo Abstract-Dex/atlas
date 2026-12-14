@@ -13,6 +13,7 @@ use crate::{
     conversations::{self, Turn},
     gateway::{Call, Role},
     ledger::Origin,
+    monthly_cap,
     pool::Needs,
 };
 
@@ -40,7 +41,10 @@ pub fn answer(app: App, turn: Turn) -> mpsc::UnboundedReceiver<Event> {
                 Err(error) => Event::Failed(format!("{error:#}")),
             },
             Err(error) => {
-                let message = format!("{error:#}");
+                let mut message = format!("{error:#}");
+                if message.contains(monthly_cap::REACHED) {
+                    message = monthly_cap::REACHED.into();
+                }
                 tracing::warn!(turn = %turn.id, error = message, "turn failed");
                 if let Err(error) = conversations::fail(&app.db, turn.id, &message).await {
                     tracing::error!(error = format!("{error:#}"), "could not mark the turn failed");

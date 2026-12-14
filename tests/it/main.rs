@@ -7,6 +7,7 @@
 mod boot;
 mod chat;
 mod gateway;
+mod monthly_cap;
 mod onboarding;
 mod pool;
 mod routing;

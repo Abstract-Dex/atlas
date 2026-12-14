@@ -22,6 +22,12 @@
   </form>
 </header>
 <main class="mx-auto max-w-5xl p-8">
+  {% if let Some(share) = shell.spend.warning() %}
+  <p class="mb-6 rounded bg-amber-50 p-3 text-sm text-amber-800" role="status">
+    {% if shell.spend.reached() %}Monthly cap reached: raise it in Settings.{% else %}This workspace has spent {{ share }}% of this month's cap.{% endif %}
+    <a href="/settings" class="underline">Settings</a>
+  </p>
+  {% endif %}
   {% block main %}{% endblock %}
 </main>
 {% endblock %}

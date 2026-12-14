@@ -16,6 +16,7 @@ use std::{
 use futures::StreamExt;
 use rig_core::{
     driver::{Exchange, Opening, Transport},
+    error::ProviderError,
     http_client::DynHttpClient,
     providers::openai::wire::Chat,
     wire::{Body, Encoded, WireFrame},
@@ -26,7 +27,10 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{Call, Decision};
-use crate::ledger::{self, Entry};
+use crate::{
+    ledger::{self, Entry},
+    monthly_cap,
+};
 
 /// Sends a routed agent's calls and records each one in the ledger.
 #[derive(Clone)]
@@ -79,9 +83,15 @@ impl Transport<Chat> for Metered {
             *bytes = serde_json::to_vec(&body).expect("a JSON value serializes");
         }
         let this = self.clone();
-        let opening = Transport::<Chat>::send(&self.http, payload, exchange);
+        let http = self.http.clone();
         Opening::new(async move {
-            let opened = opening.await?;
+            // Every call in a run is checked against the monthly cap, not just the first.
+            match super::check_cap(&this.db, &this.call).await {
+                Ok(true) => {}
+                Ok(false) => return Err(ProviderError::Provider(monthly_cap::REACHED.into())),
+                Err(error) => return Err(ProviderError::Provider(format!("{error:#}"))),
+            }
+            let opened = Transport::<Chat>::send(&http, payload, exchange).await?;
             // rig stops reading once it has the whole reply, so the entry is written
             // as the frame carrying usage passes through, before rig sees it.
             Ok(opened.map_frames(move |frames| {

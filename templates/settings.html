@@ -66,6 +66,18 @@
 </section>
 
 <section class="mt-6 rounded-lg bg-white p-6 shadow">
+  <h2 class="font-medium">Monthly cap</h2>
+  <p class="mt-1 text-sm text-slate-600">
+    Spent this month (UTC): ${{ shell.spend.month_to_date.round_dp(4) }}{% if let Some(cap) = shell.spend.cap %} of ${{ cap.normalize() }}{% endif %}.
+    Once spend reaches the cap, model calls are refused until you raise it. Leave it empty for no cap.
+  </p>
+  <form method="post" action="/settings/monthly-cap" class="mt-4 flex gap-2">
+    <input name="cap" inputmode="decimal" placeholder="No cap" value="{% if let Some(cap) = shell.spend.cap %}{{ cap.normalize() }}{% endif %}" class="w-40 rounded border border-slate-300 px-3 py-2">
+    <button class="rounded bg-slate-900 px-4 py-2 text-white">Save</button>
+  </form>
+</section>
+
+<section class="mt-6 rounded-lg bg-white p-6 shadow">
   <h2 class="font-medium">OpenRouter key</h2>
   <p class="mt-1 text-sm text-slate-600">Current key: <code>{{ key_hint }}</code>. It is stored encrypted.</p>
   <form method="post" action="/settings/openrouter-key" class="mt-4 flex gap-2">

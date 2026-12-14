@@ -15,6 +15,7 @@ pub mod harness;
 pub mod init;
 pub mod ledger;
 pub mod meili;
+pub mod monthly_cap;
 pub mod openrouter;
 pub mod pool;
 pub mod qdrant;

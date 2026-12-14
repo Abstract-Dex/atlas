@@ -37,6 +37,8 @@ Pool models are sorted by price into thirds, the small, medium and large **tiers
 
 Every model call goes through the **Decision Gateway**, the only code that calls a model. For each agent run it asks **Jev**, TypeSafe's decision model, two typed questions through OpenRouter's Decisions API: the task type (a Choice among summarize, extract, reason, code, chat and caption) and the difficulty (a Score over five levels, scaled to 0–1). Jev sees only the agent's instruction and the latest user message, each cut to 2,000 characters, and never document or web text. The workspace's **routing policy** (cheapest, balanced or best quality, with thresholds in `src/routing_policies.toml`) maps the answer to a tier, and the gateway picks the cheapest available pool model in it. If Jev fails or times out, routing falls back to rules and the reason says `rules: Jev unavailable`. The gateway then hands back a rig completion model bound to the chosen model. Jev's own call is recorded with the purpose `routing`, pointing at the call it routed. Every call through that model is recorded as a **ledger entry**: the model, tokens, the cost OpenRouter reports, the task type, agent role, tier, origin and routing reason.
 
+Each workspace can set a **monthly cap** in Settings; a new workspace has none. Before every call, Jev's included, the gateway compares this calendar month's spend (UTC, from the ledger) with the cap. Spend can pass the cap by at most one call. After that, calls are refused with "Monthly cap reached: raise it in Settings" until the cap is raised. The console shows a banner from 80% of the cap.
+
 The Chat tab streams the writer's answer. Each reply shows a label with the model, the routing reason, tokens and cost.
 
 ## Development
