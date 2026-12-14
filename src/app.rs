@@ -27,7 +27,7 @@ impl App {
     /// Connects to every service, waiting for them to come up, and creates missing resources.
     pub async fn start(config: Config) -> Result<Self> {
         let db = retry("postgres", || db::connect(&config.database_url)).await?;
-        let storage = Storage::new(&config.s3);
+        let storage = Storage::new(&config.s3)?;
         retry("seaweedfs", || storage.ensure_bucket()).await?;
         let passages = Passages::new(&config.qdrant_url, config.qdrant_api_key.clone(), &config.prefix)?;
         retry("qdrant", || passages.ensure_collection()).await?;
