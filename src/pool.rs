@@ -78,9 +78,21 @@ pub struct Needs {
 }
 
 impl Needs {
-    fn met_by(&self, model: &Model) -> bool {
+    /// Whether `model` meets these needs.
+    pub fn met_by(&self, model: &Model) -> bool {
         (!self.tools || model.tools) && (!self.vision || model.vision) && model.context_length >= self.context
     }
+}
+
+/// Why a model cannot pin a turn.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum PinRefused {
+    #[error("{0} is not in this workspace's pool. Use \"auto\" or a pool model.")]
+    NotInPool(String),
+    #[error("{0} is no longer available from OpenRouter. Use \"auto\" or another pool model.")]
+    Unavailable(String),
+    #[error("{0} does not support tool calls, which every answer needs. Use \"auto\" or a pool model with tool support.")]
+    NoTools(String),
 }
 
 /// Why a pool could not be saved.
@@ -174,6 +186,21 @@ impl Pool {
     /// that meets `needs` in a tier above `tier`.
     pub fn escalation(&self, tier: Tier, needs: Needs, tried: &[String]) -> Option<&PoolModel> {
         Tier::ALL.into_iter().filter(|t| *t > tier).find_map(|t| self.cheapest(t, needs, tried))
+    }
+
+    /// The pool model a turn may be pinned to by the override. Every turn's agents call tools,
+    /// so a model without tool support is refused up front rather than failing mid-turn.
+    pub fn pinnable(&self, id: &str) -> Result<&PoolModel, PinRefused> {
+        let Some(model) = self.models.iter().find(|m| m.model.id == id) else {
+            return Err(PinRefused::NotInPool(id.into()));
+        };
+        if model.tier.is_none() {
+            return Err(PinRefused::Unavailable(id.into()));
+        }
+        if !model.model.tools {
+            return Err(PinRefused::NoTools(id.into()));
+        }
+        Ok(model)
     }
 
     fn cheapest(&self, tier: Tier, needs: Needs, tried: &[String]) -> Option<&PoolModel> {

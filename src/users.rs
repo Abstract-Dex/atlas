@@ -4,16 +4,14 @@
 //! second one. Passwords are hashed with argon2. A session is a random token
 //! in a cookie, stored only as its SHA-256 hash.
 
-use anyhow::{Result, anyhow};
-use argon2::{
-    Argon2, PasswordHash, PasswordHasher, PasswordVerifier,
-    password_hash::SaltString,
-};
+use anyhow::Result;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
+
+use crate::crypto;
 
 /// The person who signs in to Atlas.
 #[derive(Clone, Debug)]
@@ -29,7 +27,7 @@ pub async fn exists(db: &PgPool) -> Result<bool> {
 
 /// Creates the user, or returns `None` if one already exists.
 pub async fn create(db: &PgPool, name: &str, password: &str) -> Result<Option<User>> {
-    let hash = hash(password.to_string()).await?;
+    let hash = crypto::hash(password.to_string()).await?;
     let user = sqlx::query_as!(
         User,
         "INSERT INTO users (name, password_hash) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING id, name",
@@ -49,12 +47,7 @@ pub async fn verify(db: &PgPool, name: &str, password: &str) -> Result<Option<Us
     else {
         return Ok(None);
     };
-    let password = password.to_string();
-    let matches = tokio::task::spawn_blocking(move || {
-        let parsed = PasswordHash::new(&row.password_hash).map_err(|e| anyhow!("stored hash: {e}"))?;
-        anyhow::Ok(Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok())
-    })
-    .await??;
+    let matches = crypto::verify(password.to_string(), row.password_hash).await?;
     Ok(matches.then_some(User { id: row.id, name: row.name }))
 }
 
@@ -100,17 +93,6 @@ pub async fn set_session_workspace(db: &PgPool, token: &str, workspace_id: Uuid)
 pub async fn end_session(db: &PgPool, token: &str) -> Result<()> {
     sqlx::query!("DELETE FROM sessions WHERE token_hash = $1", token_hash(token)).execute(db).await?;
     Ok(())
-}
-
-async fn hash(password: String) -> Result<String> {
-    tokio::task::spawn_blocking(move || {
-        let mut bytes = [0u8; 16];
-        rand::rng().fill_bytes(&mut bytes);
-        let salt = SaltString::encode_b64(&bytes).map_err(|e| anyhow!("salt: {e}"))?;
-        let hash = Argon2::default().hash_password(password.as_bytes(), &salt).map_err(|e| anyhow!("hashing: {e}"))?;
-        Ok(hash.to_string())
-    })
-    .await?
 }
 
 fn token_hash(token: &str) -> Vec<u8> {

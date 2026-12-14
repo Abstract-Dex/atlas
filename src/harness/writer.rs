@@ -56,6 +56,7 @@ pub async fn write(
         instruction: INSTRUCTION.into(),
         message: turn.question.clone(),
         needs: Needs::default(),
+        pinned: turn.pinned.clone(),
     };
     let routed = app.gateway.model(call).await?;
     let step = trace.agent(None, Role::Writer, &routed).await;

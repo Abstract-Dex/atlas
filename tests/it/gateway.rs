@@ -26,6 +26,7 @@ async fn a_routed_call_uses_a_pool_model_and_writes_one_ledger_entry() {
         instruction: "Write the answer.".into(),
         message: "What is Atlas?".into(),
         needs: Needs::default(),
+        pinned: None,
     };
 
     let routed = t.app.gateway.model(call).await.unwrap();

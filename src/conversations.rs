@@ -41,6 +41,8 @@ pub struct Turn {
     pub question: String,
     /// The conversation's Scope; `None` for the whole workspace.
     pub scope: Option<Vec<Uuid>>,
+    /// The pool model the override pinned every call of the turn to, if it did.
+    pub pinned: Option<String>,
 }
 
 /// One answered message, as later turns read it.
@@ -120,8 +122,8 @@ pub async fn messages(db: &PgPool, conversation_id: Uuid) -> Result<Vec<Message>
     Ok(rows)
 }
 
-/// Adds a question and its pending reply; returns the turn's id.
-pub async fn ask(db: &PgPool, workspace_id: Uuid, conversation_id: Uuid, question: &str) -> Result<Uuid> {
+/// Adds a question and its pending reply, pinned to a pool model if `pinned` names one; returns the turn's id.
+pub async fn ask(db: &PgPool, workspace_id: Uuid, conversation_id: Uuid, question: &str, pinned: Option<&str>) -> Result<Uuid> {
     let mut tx = db.begin().await?;
     sqlx::query!(
         "INSERT INTO messages (conversation_id, workspace_id, role, content) VALUES ($1, $2, 'user', $3)",
@@ -132,14 +134,35 @@ pub async fn ask(db: &PgPool, workspace_id: Uuid, conversation_id: Uuid, questio
     .execute(&mut *tx)
     .await?;
     let turn = sqlx::query_scalar!(
-        "INSERT INTO messages (conversation_id, workspace_id, role, status) VALUES ($1, $2, 'assistant', 'pending') RETURNING id",
+        "INSERT INTO messages (conversation_id, workspace_id, role, status, pinned_model) VALUES ($1, $2, 'assistant', 'pending', $3) RETURNING id",
         conversation_id,
-        workspace_id
+        workspace_id,
+        pinned
     )
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
     Ok(turn)
+}
+
+/// Records an exchange that happened elsewhere, such as the earlier messages an API request carries,
+/// as an answered question so later turns remember it.
+pub async fn record(db: &PgPool, workspace_id: Uuid, conversation_id: Uuid, question: &str, answer: &str) -> Result<()> {
+    // One statement per message, so each gets its own, later, timestamp.
+    let mut tx = db.begin().await?;
+    for (role, content) in [("user", question), ("assistant", answer)] {
+        sqlx::query!(
+            "INSERT INTO messages (conversation_id, workspace_id, role, content) VALUES ($1, $2, $3, $4)",
+            conversation_id,
+            workspace_id,
+            role,
+            content
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Claims a pending turn for answering; `None` if it is not the owner's or someone else claimed it.
@@ -149,7 +172,7 @@ pub async fn claim(db: &PgPool, owner: Owner, turn_id: Uuid) -> Result<Option<Tu
            FROM conversations c
            WHERE m.id = $1 AND m.status = 'pending' AND c.id = m.conversation_id
              AND c.workspace_id = $2 AND c.user_id = $3
-           RETURNING m.workspace_id, m.conversation_id, c.scope,
+           RETURNING m.workspace_id, m.conversation_id, c.scope, m.pinned_model,
              (SELECT q.content FROM messages q WHERE q.conversation_id = m.conversation_id AND q.role = 'user'
               AND q.created_at < m.created_at ORDER BY q.created_at DESC LIMIT 1) AS "question!""#,
         turn_id,
@@ -164,6 +187,7 @@ pub async fn claim(db: &PgPool, owner: Owner, turn_id: Uuid) -> Result<Option<Tu
         conversation_id: r.conversation_id,
         question: r.question,
         scope: r.scope,
+        pinned: r.pinned_model,
     }))
 }
 

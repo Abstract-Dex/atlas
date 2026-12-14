@@ -6,7 +6,7 @@
 use askama::Template;
 use axum::{
     Router,
-    extract::{FromRequestParts, State},
+    extract::{FromRequestParts, Path, State},
     http::{StatusCode, request::Parts},
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 use super::{WebError, auth::SignedIn};
 use crate::{
+    api_keys::{self, ApiKey},
     app::App,
     catalog::{self, Model},
     monthly_cap::{self, Spend},
@@ -38,6 +39,8 @@ pub fn routes() -> Router<App> {
         .route("/settings/routing-policy", post(set_policy))
         .route("/settings/monthly-cap", post(set_cap))
         .route("/settings/web-access", post(set_web_access))
+        .route("/settings/api-keys", post(create_api_key))
+        .route("/settings/api-keys/{id}/revoke", post(revoke_api_key))
         .route("/catalog/refresh", post(refresh_catalog))
 }
 
@@ -98,6 +101,9 @@ struct SettingsPage {
     policy: RoutingPolicy,
     policies: [RoutingPolicy; 3],
     web: WebAccess,
+    api_keys: Vec<ApiKey>,
+    /// A key just created, shown this once.
+    new_key: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -123,6 +129,12 @@ struct PinForm {
 #[derive(Deserialize)]
 struct CapForm {
     cap: String,
+}
+
+#[derive(Deserialize)]
+struct KeyName {
+    #[serde(default)]
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -264,6 +276,20 @@ async fn set_web_access(State(app): State<App>, shell: InWorkspace, Form(form): 
     Ok(Redirect::to("/settings").into_response())
 }
 
+/// Creates an API key for this workspace and shows it, this once.
+async fn create_api_key(State(app): State<App>, shell: InWorkspace, Form(form): Form<KeyName>) -> Result<Html<String>, WebError> {
+    let name = Some(form.name.trim()).filter(|n| !n.is_empty()).unwrap_or("API key");
+    let (_, key) = api_keys::create(&app.db, shell.workspace.id, name).await?;
+    let mut page = settings_view(&app, shell, None).await?;
+    page.new_key = Some(key);
+    Ok(Html(page.render()?))
+}
+
+async fn revoke_api_key(State(app): State<App>, shell: InWorkspace, Path(id): Path<Uuid>) -> Result<Redirect, WebError> {
+    api_keys::revoke(&app.db, shell.workspace.id, id).await?;
+    Ok(Redirect::to("/settings"))
+}
+
 /// Refreshes the catalog and returns to the page that asked.
 async fn refresh_catalog(State(app): State<App>, _: SignedIn, Form(form): Form<Back>) -> Result<Redirect, WebError> {
     catalog::refresh(&app).await?;
@@ -272,6 +298,10 @@ async fn refresh_catalog(State(app): State<App>, _: SignedIn, Form(form): Form<B
 }
 
 async fn settings_page(app: &App, shell: InWorkspace, error: Option<String>) -> Result<Html<String>, WebError> {
+    Ok(Html(settings_view(app, shell, error).await?.render()?))
+}
+
+async fn settings_view(app: &App, shell: InWorkspace, error: Option<String>) -> anyhow::Result<SettingsPage> {
     let key = workspaces::openrouter_key(&app.db, &app.config.app_key, shell.workspace.id).await?;
     let key_hint = format!("…{}", &key[key.len().saturating_sub(4)..]);
     let pool = Pool::load(&app.db, shell.workspace.id).await?;
@@ -279,7 +309,8 @@ async fn settings_page(app: &App, shell: InWorkspace, error: Option<String>) -> 
     let catalog = catalog_rows(app, &selected).await?;
     let policy = workspaces::routing_policy(&app.db, shell.workspace.id).await?;
     let web = workspaces::web_access(&app.db, &app.config.app_key, shell.workspace.id).await?;
-    let page = SettingsPage {
+    let api_keys = api_keys::list(&app.db, shell.workspace.id).await?;
+    Ok(SettingsPage {
         shell,
         key_hint,
         error,
@@ -290,6 +321,7 @@ async fn settings_page(app: &App, shell: InWorkspace, error: Option<String>) -> 
         policy,
         policies: RoutingPolicy::ALL,
         web,
-    };
-    Ok(Html(page.render()?))
+        api_keys,
+        new_key: None,
+    })
 }

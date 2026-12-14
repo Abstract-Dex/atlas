@@ -18,6 +18,7 @@ fn call(workspace_id: Uuid) -> Call {
         instruction: "Write the answer.".into(),
         message: "Hello".into(),
         needs: Needs::default(),
+        pinned: None,
     }
 }
 

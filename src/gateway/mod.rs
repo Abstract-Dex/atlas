@@ -4,7 +4,9 @@
 //! caption the gateway routes once: it picks a model from the workspace's
 //! pool and returns a rig completion model bound to it. Every call made
 //! through that model goes through the [`Metered`] transport, which writes
-//! one ledger entry with the tokens and the cost OpenRouter reports.
+//! one ledger entry with the tokens and the cost OpenRouter reports. A call
+//! pinned by the override goes to its pool model without asking Jev, and
+//! never falls back or escalates to another model.
 
 mod jev;
 mod metered;
@@ -110,6 +112,8 @@ pub struct Call {
     /// The latest user message.
     pub message: String,
     pub needs: Needs,
+    /// The pool model the turn is pinned to by the override, if it is.
+    pub pinned: Option<String>,
 }
 
 /// How a call was routed, and why. Its id is the ledger id of the routed call's first entry.
@@ -175,6 +179,9 @@ impl Gateway {
         let policy = workspaces::routing_policy(&self.db, call.workspace_id).await?;
         let key = workspaces::openrouter_key(&self.db, &self.app_key, call.workspace_id).await?;
         let id = Uuid::new_v4();
+        if let Some(pinned) = &call.pinned {
+            return self.pinned(call.clone(), pool, &key, id, pinned).await;
+        }
         let (task_type, difficulty, why) = match self.ask_jev(&call, &key, id).await {
             Ok(answer) => {
                 let why = format!("Jev: {} (p={:.2}), difficulty {:.2}", answer.task_type.as_str(), answer.probability, answer.difficulty);
@@ -203,6 +210,30 @@ impl Gateway {
         };
         let wire = OpenAIConfig::with_key(&OPENROUTER, key).with_base_url(&self.base_url).chat(&decision.model);
         let (transport, control) = Metered::new(self.db.clone(), self.http.clone(), Arc::new(call), decision.clone(), pool);
+        Ok(Routed { model: Model::new(wire, transport), decision, control })
+    }
+
+    /// Hands back the pinned pool model, alone: Jev is not asked, and there is nothing to fall back to.
+    async fn pinned(&self, call: Call, pool: Pool, key: &str, id: Uuid, pinned: &str) -> Result<Routed, GatewayError> {
+        let chosen = pool.pinnable(pinned).map_err(|refused| GatewayError::Other(refused.into()))?.clone();
+        if !call.needs.met_by(&chosen.model) {
+            let needs = describe(call.needs);
+            monthly_cap::record_refusal(&self.db, call.workspace_id, "unservable", call.role.as_str(), &needs).await?;
+            return Err(GatewayError::Unservable(needs));
+        }
+        let task_type = call.role.rules_task_type();
+        let tier = chosen.tier.unwrap_or(Tier::Medium);
+        let decision = Decision {
+            id,
+            task_type,
+            difficulty: 0.5,
+            tier,
+            model: chosen.model.id.clone(),
+            reason: format!("override: pinned to {} → {tier}", chosen.model.id),
+        };
+        let wire = OpenAIConfig::with_key(&OPENROUTER, key).with_base_url(&self.base_url).chat(&decision.model);
+        let alone = Pool { models: vec![chosen] };
+        let (transport, control) = Metered::new(self.db.clone(), self.http.clone(), Arc::new(call), decision.clone(), alone);
         Ok(Routed { model: Model::new(wire, transport), decision, control })
     }
 

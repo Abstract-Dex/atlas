@@ -21,6 +21,7 @@ fn call(workspace_id: Uuid, needs: Needs) -> Call {
         instruction: "Write the answer.".into(),
         message: "Hello".into(),
         needs,
+        pinned: None,
     }
 }
 

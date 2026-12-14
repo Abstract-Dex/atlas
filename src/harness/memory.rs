@@ -61,6 +61,7 @@ async fn fold(app: &App, turn: &Turn, previous: &str, older: &[Said], trace: &Tr
         instruction: INSTRUCTION.into(),
         message: turn.question.clone(),
         needs: Needs::default(),
+        pinned: turn.pinned.clone(),
     };
     let routed = app.gateway.model(call).await?;
     let step = trace.agent(None, Role::Summarizer, &routed).await;

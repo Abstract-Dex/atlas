@@ -5,6 +5,7 @@
 //! containers. Everything is one test binary, so containers start once.
 
 mod answers;
+mod api;
 mod boot;
 mod chat;
 mod converter;

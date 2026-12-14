@@ -17,7 +17,7 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{WebError, workspaces::InWorkspace};
+use super::{WebError, api::Caller, workspaces::InWorkspace};
 use crate::{
     app::App,
     documents,
@@ -154,8 +154,8 @@ struct SearchResponse {
 }
 
 /// Hybrid search over the current workspace's passages, grouped by document.
-async fn search(State(app): State<App>, shell: InWorkspace, Query(params): Query<SearchParams>) -> Result<Json<SearchResponse>, WebError> {
+async fn search(State(app): State<App>, Caller(owner): Caller, Query(params): Query<SearchParams>) -> Result<Json<SearchResponse>, WebError> {
     let limit = params.limit.unwrap_or(SEARCH_LIMIT).clamp(1, 100);
-    let documents = knowledge::search_documents(&app, shell.workspace.id, &params.q, None, limit).await?;
+    let documents = knowledge::search_documents(&app, owner.workspace_id, &params.q, None, limit).await?;
     Ok(Json(SearchResponse { query: params.q, documents }))
 }

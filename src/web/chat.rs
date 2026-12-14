@@ -4,7 +4,9 @@
 //! conversation page, which opens the turn's stream. The first stream to
 //! claim the turn runs the Harness; a finished turn replays its answer.
 //! "Ask about this document" starts a conversation scoped to one document,
-//! and a scoped conversation names its documents in its header.
+//! and a scoped conversation names its documents in its header. The model
+//! override lists the pool's models; choosing one pins every call of the
+//! turn to it, as the API's `model` field does.
 
 use std::convert::Infallible;
 
@@ -31,6 +33,7 @@ use crate::{
     evidence::{self, Evidence},
     harness,
     ledger::{self, TurnLabel},
+    pool::Pool,
     trace::{self, Step},
 };
 
@@ -44,7 +47,8 @@ pub fn routes() -> Router<App> {
 }
 
 impl InWorkspace {
-    fn owner(&self) -> Owner {
+    /// Who is asking: this workspace and its signed-in user.
+    pub(super) fn owner(&self) -> Owner {
         Owner { workspace_id: self.workspace.id, user_id: self.user.id }
     }
 }
@@ -59,6 +63,44 @@ struct ChatPage {
     scope: Vec<(Uuid, String)>,
     /// Each message, with its rendered reply (or a failed turn's trace) when it has ended.
     messages: Vec<(Message, Option<String>)>,
+    /// The available pool models the override can pin a turn to.
+    models: Vec<String>,
+    /// Why the last question was not accepted.
+    error: Option<String>,
+}
+
+impl ChatPage {
+    /// The Chat tab, showing conversation `id` if there is one; `None` if `id` is not the owner's.
+    async fn load(app: &App, shell: InWorkspace, id: Option<Uuid>, error: Option<String>) -> anyhow::Result<Option<Self>> {
+        let current = match id {
+            Some(id) => match conversations::get(&app.db, shell.owner(), id).await? {
+                Some(current) => Some(current),
+                None => return Ok(None),
+            },
+            None => None,
+        };
+        let mut messages = Vec::new();
+        let mut scope = Vec::new();
+        if let Some(current) = &current {
+            for message in conversations::messages(&app.db, current.id).await? {
+                let reply = match message.status.as_str() {
+                    "done" if message.role == "assistant" => Some(ReplyBody::load(app, shell.workspace.id, &message).await?.render()?),
+                    "failed" => Some(TraceList { trace: trace::load(&app.db, shell.workspace.id, message.id).await? }.render()?),
+                    _ => None,
+                };
+                messages.push((message, reply));
+            }
+            for document_id in current.scope.iter().flatten() {
+                if let Some(document) = documents::get(&app.db, shell.workspace.id, *document_id).await? {
+                    scope.push((document.id, document.filename));
+                }
+            }
+        }
+        let pool = Pool::load(&app.db, shell.workspace.id).await?;
+        let models = pool.models.into_iter().filter(|m| m.tier.is_some()).map(|m| m.model.id).collect();
+        let conversations = conversations::list(&app.db, shell.owner()).await?;
+        Ok(Some(Self { shell, conversations, current, scope, messages, models, error }))
+    }
 }
 
 /// A finished reply: its trace, the answer with citation links, the evidence it cites, any warning, and its label.
@@ -102,11 +144,32 @@ impl ReplyBody {
 #[derive(Deserialize)]
 struct Question {
     question: String,
+    /// `auto`, or the pool model to pin the turn to.
+    #[serde(default)]
+    model: String,
 }
 
-async fn index(State(app): State<App>, shell: InWorkspace) -> Result<Html<String>, WebError> {
-    let conversations = conversations::list(&app.db, shell.owner()).await?;
-    Ok(Html(ChatPage { shell, conversations, current: None, scope: vec![], messages: vec![] }.render()?))
+impl Question {
+    /// The pool model the question pins its turn to, or why it can't.
+    async fn pinned(&self, app: &App, workspace_id: Uuid) -> anyhow::Result<Result<Option<String>, String>> {
+        match self.model.as_str() {
+            "" | "auto" => Ok(Ok(None)),
+            id => Ok(Pool::load(&app.db, workspace_id).await?.pinnable(id).map(|m| Some(m.model.id.clone())).map_err(|e| e.to_string())),
+        }
+    }
+}
+
+/// The Chat tab, or 404 for a conversation that is not the owner's.
+async fn page(app: &App, shell: InWorkspace, id: Option<Uuid>, error: Option<String>) -> Result<Response, WebError> {
+    let status = if error.is_some() { StatusCode::UNPROCESSABLE_ENTITY } else { StatusCode::OK };
+    Ok(match ChatPage::load(app, shell, id, error).await? {
+        Some(page) => (status, Html(page.render()?)).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    })
+}
+
+async fn index(State(app): State<App>, shell: InWorkspace) -> Result<Response, WebError> {
+    page(&app, shell, None, None).await
 }
 
 async fn start(State(app): State<App>, shell: InWorkspace, Form(form): Form<Question>) -> Result<Response, WebError> {
@@ -114,32 +177,17 @@ async fn start(State(app): State<App>, shell: InWorkspace, Form(form): Form<Ques
     if question.is_empty() {
         return Ok(Redirect::to("/chat").into_response());
     }
+    let pinned = match form.pinned(&app, shell.workspace.id).await? {
+        Ok(pinned) => pinned,
+        Err(refused) => return page(&app, shell, None, Some(refused)).await,
+    };
     let id = conversations::create(&app.db, shell.owner(), question, None).await?;
-    conversations::ask(&app.db, shell.workspace.id, id, question).await?;
+    conversations::ask(&app.db, shell.workspace.id, id, question, pinned.as_deref()).await?;
     Ok(Redirect::to(&format!("/chat/{id}")).into_response())
 }
 
 async fn show(State(app): State<App>, shell: InWorkspace, Path(id): Path<Uuid>) -> Result<Response, WebError> {
-    let Some(current) = conversations::get(&app.db, shell.owner(), id).await? else {
-        return Ok(StatusCode::NOT_FOUND.into_response());
-    };
-    let mut messages = Vec::new();
-    for message in conversations::messages(&app.db, id).await? {
-        let reply = match message.status.as_str() {
-            "done" if message.role == "assistant" => Some(ReplyBody::load(&app, shell.workspace.id, &message).await?.render()?),
-            "failed" => Some(TraceList { trace: trace::load(&app.db, shell.workspace.id, message.id).await? }.render()?),
-            _ => None,
-        };
-        messages.push((message, reply));
-    }
-    let mut scope = Vec::new();
-    for document_id in current.scope.iter().flatten() {
-        if let Some(document) = documents::get(&app.db, shell.workspace.id, *document_id).await? {
-            scope.push((document.id, document.filename));
-        }
-    }
-    let conversations = conversations::list(&app.db, shell.owner()).await?;
-    Ok(Html(ChatPage { shell, conversations, current: Some(current), scope, messages }.render()?).into_response())
+    page(&app, shell, Some(id), None).await
 }
 
 /// "Ask about this document": a new conversation scoped to it, ready for the first question.
@@ -163,7 +211,11 @@ async fn ask(
     }
     let question = form.question.trim();
     if !question.is_empty() {
-        conversations::ask(&app.db, shell.workspace.id, id, question).await?;
+        let pinned = match form.pinned(&app, shell.workspace.id).await? {
+            Ok(pinned) => pinned,
+            Err(refused) => return page(&app, shell, Some(id), Some(refused)).await,
+        };
+        conversations::ask(&app.db, shell.workspace.id, id, question, pinned.as_deref()).await?;
     }
     Ok(Redirect::to(&format!("/chat/{id}")).into_response())
 }

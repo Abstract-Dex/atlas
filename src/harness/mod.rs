@@ -45,6 +45,7 @@ async fn route_tools(app: &App, turn: &Turn, role: Role, instruction: &str) -> a
         instruction: instruction.into(),
         message: turn.question.clone(),
         needs: Needs { tools: true, ..Needs::default() },
+        pinned: turn.pinned.clone(),
     };
     Ok(app.gateway.model(call).await?)
 }

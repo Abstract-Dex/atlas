@@ -56,6 +56,14 @@ A conversation can have a **scope**: the documents it is limited to, fixed when 
 
 The Chat tab streams the writer's answer, then replaces it with the finished reply: each citation links to the viewer at the cited passage's regions, the cited evidence is listed under the answer, and a label shows the writer's model, its routing reason, and the turn's tokens and cost.
 
+## The API and the model override
+
+Other apps reach a workspace through the OpenAI-compatible `POST /v1/chat/completions`, with an **API key** sent as `Authorization: Bearer <key>`. Keys are created and revoked in **Settings**. Each belongs to one workspace, so a request never names one. A key is shown once, when it is created; only an argon2 hash of its secret is stored, and a revoked key is refused at once. `GET /v1/search` accepts the same keys.
+
+A request runs the same Harness as the console. Earlier user and assistant messages in `messages` become the conversation's history, and system messages are ignored. With `"stream": true` only the writer's tokens are streamed, as `chat.completion.chunk`s with the answer's inline `[n]` markers. The final chunk has `"finish_reason": "stop"` and a `citations` array, one entry per cited item: `index`, `kind` (passage or web), `title`, `document_id`, `page`, `regions`, `passage_id` and `url`. Without streaming, the reply is one `chat.completion` with the same `citations` array. Streamed tokens cannot be taken back, so if the writer retries because of invalid citations, the stream sends the corrected answer after a short note. The full trace is stored with the turn, and the conversation appears in the Chat tab.
+
+`model` is either `auto`, which routes as usual, or a pool model id, which pins every call in the turn to that model. A pinned call skips Jev, never falls back or escalates, and its ledger reason reads `override: pinned to …`. An id outside the pool, or an unavailable one, returns 400. So does a model without tool support, because every answer needs tool calls. The Chat tab's model dropdown lists only pool models and pins a turn in the same way, and the reply's label shows the override.
+
 ## Web research
 
 Web access is off for every new workspace. In **Settings**, turn it on and enter a Brave Search key, which is stored encrypted like the OpenRouter key. Only then is the orchestrator offered `ask_web_research_agent`. The **web research agent** has two tools: `web_search`, which asks Brave Search, and `fetch_url`, which reads a page's text. `fetch_url` opens only URLs that `web_search` returned in the same turn, or that the user typed in their message, matched exactly. A search result with a query string or fragment added is refused, and redirects are not followed. Search results and fetched pages join the evidence set as web sources, marked as web data in the prompts, and an answer cites them like passages: the citation opens the page. Jev never sees web text.

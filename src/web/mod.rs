@@ -1,8 +1,9 @@
-//! The HTTP surface: the console pages and the health endpoint.
+//! The HTTP surface: the console pages, the OpenAI-compatible API and the health endpoint.
 //!
 //! The console is server-rendered with Askama templates and HTMX, so there is
 //! no frontend build; static assets are served from the assets directory.
 
+mod api;
 mod auth;
 mod chat;
 mod documents;
@@ -28,6 +29,7 @@ pub fn router(app: App) -> Router {
     Router::new()
         .route("/", get(console))
         .route("/healthz", get(health))
+        .merge(api::routes())
         .merge(auth::routes())
         .merge(workspaces::routes())
         .merge(chat::routes())

@@ -18,7 +18,7 @@ async fn run(t: &TestApp, workspace_id: Uuid, question: &str) -> (Vec<Event>, co
     let user_id: Uuid = sqlx::query_scalar("SELECT id FROM users").fetch_one(&t.app.db).await.unwrap();
     let owner = Owner { workspace_id, user_id };
     let conversation = conversations::create(&t.app.db, owner, question, None).await.unwrap();
-    let turn_id = conversations::ask(&t.app.db, workspace_id, conversation, question).await.unwrap();
+    let turn_id = conversations::ask(&t.app.db, workspace_id, conversation, question, None).await.unwrap();
     let turn = conversations::claim(&t.app.db, owner, turn_id).await.unwrap().unwrap();
     let events: Vec<Event> = harness::answer(t.app.clone(), turn).collect().await;
     (events, conversations::turn(&t.app.db, owner, turn_id).await.unwrap().unwrap())

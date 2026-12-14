@@ -4,6 +4,7 @@
 //! (ingestion) or `atlas init` (secrets). This library holds everything they
 //! share, so the integration tests can drive the same code.
 
+pub mod api_keys;
 pub mod app;
 pub mod catalog;
 pub mod config;

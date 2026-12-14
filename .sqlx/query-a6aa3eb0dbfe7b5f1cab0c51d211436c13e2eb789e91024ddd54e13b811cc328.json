@@ -1,16 +1,16 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO messages (conversation_id, workspace_id, role, status) VALUES ($1, $2, 'assistant', 'pending') RETURNING id",
+  "query": "SELECT content FROM messages WHERE id = $1 AND workspace_id = $2",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id",
-        "type_info": "Uuid",
+        "name": "content",
+        "type_info": "Text",
         "origin": {
           "Table": {
             "table": "messages",
-            "name": "id"
+            "name": "content"
           }
         }
       }
@@ -25,5 +25,5 @@
       false
     ]
   },
-  "hash": "0cf795a0a76a441eb5e8d2ef969f55eba9693de1eab21c2bfc2a25bcfe842b02"
+  "hash": "a6aa3eb0dbfe7b5f1cab0c51d211436c13e2eb789e91024ddd54e13b811cc328"
 }
