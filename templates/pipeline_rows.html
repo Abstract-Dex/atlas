@@ -10,6 +10,7 @@
       <td class="py-3" data-stage="{{ document.stage }}">
         {{ document.stage }}
         {% if let Some(error) = document.error %}<p class="mt-1 text-xs text-red-700">{{ error }}</p>{% endif %}
+        {% if let Some(note) = document.captioning %}<p class="mt-1 text-xs text-slate-500" data-captioning>{{ note }}</p>{% endif %}
       </td>
       <td class="py-3">{% if let Some(n) = document.page_count %}{{ n }}{% endif %}</td>
       <td class="py-3">{% if let Some(n) = document.passage_count %}{{ n }}{% endif %}</td>
@@ -19,6 +20,8 @@
       <td class="py-3 pr-3 text-right">
         {% if document.stage == "failed" %}
         <form method="post" action="/documents/{{ document.id }}/retry"><button class="rounded border border-slate-300 px-3 py-1">Retry</button></form>
+        {% else if document.stage == "indexed" %}
+        <form method="post" action="/documents/{{ document.id }}/recaption"><button class="rounded border border-slate-300 px-3 py-1">Re-caption</button></form>
         {% endif %}
       </td>
     </tr>

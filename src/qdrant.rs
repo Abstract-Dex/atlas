@@ -41,8 +41,16 @@ pub struct IndexedPassage {
     pub text: String,
     pub headings: Vec<String>,
     pub regions: Vec<Region>,
+    /// passage, or figure for a figure's caption.
+    #[serde(default = "passage_kind")]
+    pub kind: String,
     #[serde(skip)]
     pub dense: Vec<f32>,
+}
+
+/// The kind of every passage indexed before figures were captioned.
+pub fn passage_kind() -> String {
+    "passage".into()
 }
 
 /// A passage that search found, best first.
@@ -113,6 +121,11 @@ impl Passages {
     /// Replaces a document's passages in the index.
     pub async fn index_document(&self, document_id: Uuid, passages: Vec<IndexedPassage>) -> Result<()> {
         self.delete_document(document_id).await?;
+        self.upsert(passages).await
+    }
+
+    /// Adds passages, replacing any with the same ids.
+    pub async fn upsert(&self, passages: Vec<IndexedPassage>) -> Result<()> {
         let points = passages
             .into_iter()
             .map(|passage| {

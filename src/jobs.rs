@@ -1,7 +1,7 @@
 //! The ingestion queue: jobs in Postgres, claimed with `FOR UPDATE SKIP LOCKED`.
 //!
 //! Any number of `atlas worker` processes may claim at once and never get the
-//! same job. A job gets three attempts with exponential backoff, then fails.
+//! same job. A job ingests a document, or captions its figures again. A job gets three attempts with exponential backoff, then fails.
 //! A job left running by a worker that died is claimed again after an hour.
 
 use std::time::Duration;
@@ -13,11 +13,34 @@ use uuid::Uuid;
 /// Attempts before a job is marked failed.
 pub const MAX_ATTEMPTS: i32 = 3;
 
+/// What a job does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Convert, chunk, caption, embed and index a document.
+    Ingest,
+    /// Caption a document's figures again, replacing their passages.
+    Recaption,
+}
+
+impl Kind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Kind::Ingest => "ingest",
+            Kind::Recaption => "recaption",
+        }
+    }
+
+    fn parse(name: &str) -> Kind {
+        if name == "recaption" { Kind::Recaption } else { Kind::Ingest }
+    }
+}
+
 /// A claimed job.
 #[derive(Debug, Clone)]
 pub struct Job {
     pub id: Uuid,
     pub document_id: Uuid,
+    pub kind: Kind,
     /// This attempt's number, from 1.
     pub attempt: i32,
 }
@@ -31,9 +54,9 @@ pub enum Failure {
     GaveUp,
 }
 
-/// Queues a job for a document.
-pub async fn enqueue(conn: &mut PgConnection, document_id: Uuid) -> Result<()> {
-    sqlx::query!("INSERT INTO jobs (document_id) VALUES ($1)", document_id).execute(conn).await?;
+/// Queues a job of `kind` for a document.
+pub async fn enqueue(conn: &mut PgConnection, document_id: Uuid, kind: Kind) -> Result<()> {
+    sqlx::query!("INSERT INTO jobs (document_id, kind) VALUES ($1, $2)", document_id, kind.as_str()).execute(conn).await?;
     Ok(())
 }
 
@@ -48,11 +71,11 @@ pub async fn claim(db: &PgPool) -> Result<Option<Job>> {
              ORDER BY run_after
              FOR UPDATE SKIP LOCKED
              LIMIT 1)
-         RETURNING id, document_id, attempts"
+         RETURNING id, document_id, kind, attempts"
     )
     .fetch_optional(db)
     .await?;
-    Ok(row.map(|r| Job { id: r.id, document_id: r.document_id, attempt: r.attempts }))
+    Ok(row.map(|r| Job { id: r.id, document_id: r.document_id, kind: Kind::parse(&r.kind), attempt: r.attempts }))
 }
 
 /// Marks a job done.

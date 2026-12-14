@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, ordinal, region AS \"region: Json<Region>\", printed_caption, image_key FROM figures\n           WHERE document_id = $1 AND image_key IS NOT NULL ORDER BY ordinal",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "figures",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "ordinal",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "figures",
+            "name": "ordinal"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "region: Json<Region>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "figures",
+            "name": "region"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "printed_caption",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "figures",
+            "name": "printed_caption"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "image_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "figures",
+            "name": "image_key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "fe9f189e28b15826b0ee7586bb58ad4c72310a1651d57a00a4989d02ac7e5795"
+}

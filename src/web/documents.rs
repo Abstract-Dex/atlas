@@ -1,7 +1,8 @@
 //! The Pipeline tab: uploading PDFs and watching each document's stage.
 //!
 //! The page polls a fragment of document rows every two seconds, so stages
-//! move live without a frontend build.
+//! move live without a frontend build. Each row shows how captioning went
+//! and offers Re-caption once the document is indexed.
 
 use askama::Template;
 use axum::{
@@ -27,7 +28,7 @@ pub fn routes() -> Router<App> {
         // Leave room for the multipart framing around a 100 MB file.
         .route("/documents", post(upload).layer(DefaultBodyLimit::max(MAX_BYTES + 1024 * 1024)))
         .route("/documents/{id}/retry", post(retry))
-
+        .route("/documents/{id}/recaption", post(recaption))
 }
 
 #[derive(Template)]
@@ -113,5 +114,10 @@ async fn retry(State(app): State<App>, shell: InWorkspace, Path(id): Path<Uuid>)
     if documents::retry(&app.db, shell.workspace.id, id).await? {
         knowledge::sync_document(&app, id).await?;
     }
+    Ok(Redirect::to("/pipeline"))
+}
+
+async fn recaption(State(app): State<App>, shell: InWorkspace, Path(id): Path<Uuid>) -> Result<Redirect, WebError> {
+    documents::recaption(&app.db, shell.workspace.id, id).await?;
     Ok(Redirect::to("/pipeline"))
 }

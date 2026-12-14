@@ -64,7 +64,7 @@
       <li>
         <a href="/documents/{{ group.document_id }}/view?passage={{ hit.passage.id }}"
            class="-mx-2 block rounded px-2 py-2 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-slate-900">
-          <span class="text-xs tabular-nums text-slate-500">Page {{ hit.passage.page }}</span>
+          <span class="text-xs tabular-nums text-slate-500">{% if hit.passage.kind == "figure" %}Figure · {% endif %}Page {{ hit.passage.page }}</span>
           <p class="passage max-w-[75ch] text-slate-800 [&_mark]:rounded-sm [&_mark]:bg-amber-200 [&_mark]:px-0.5 [&_mark]:text-inherit">{{ hit.highlight|safe }}</p>
         </a>
       </li>

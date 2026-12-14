@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE jobs SET state = 'running', attempts = attempts + 1, started_at = now()\n         WHERE id = (\n             SELECT id FROM jobs\n             WHERE (state = 'queued' AND run_after <= now())\n                OR (state = 'running' AND started_at < now() - interval '1 hour')\n             ORDER BY run_after\n             FOR UPDATE SKIP LOCKED\n             LIMIT 1)\n         RETURNING id, document_id, attempts",
+  "query": "UPDATE jobs SET state = 'running', attempts = attempts + 1, started_at = now()\n         WHERE id = (\n             SELECT id FROM jobs\n             WHERE (state = 'queued' AND run_after <= now())\n                OR (state = 'running' AND started_at < now() - interval '1 hour')\n             ORDER BY run_after\n             FOR UPDATE SKIP LOCKED\n             LIMIT 1)\n         RETURNING id, document_id, kind, attempts",
   "describe": {
     "columns": [
       {
@@ -27,6 +27,17 @@
       },
       {
         "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
         "name": "attempts",
         "type_info": "Int4",
         "origin": {
@@ -43,8 +54,9 @@
     "nullable": [
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "9abf8910a737cbf24de62db3ed435461f0ecf779a54f2521178861faae4e5511"
+  "hash": "6b14d63275eb91d5bedbc19102c7eacda207e9cb5d06bfb322ac0219d83efd66"
 }

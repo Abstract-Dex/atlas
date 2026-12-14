@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, workspace_id, filename, size_bytes, storage_key, stage, timings, error, page_count, passage_count, tags, created_at FROM documents WHERE workspace_id = $1 ORDER BY created_at DESC",
+  "query": "SELECT id, workspace_id, filename, size_bytes, storage_key, stage, timings, error, page_count, passage_count, tags, created_at, captioning FROM documents WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -134,6 +134,17 @@
             "name": "created_at"
           }
         }
+      },
+      {
+        "ordinal": 12,
+        "name": "captioning",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "documents",
+            "name": "captioning"
+          }
+        }
       }
     ],
     "parameters": {
@@ -153,8 +164,9 @@
       true,
       true,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "cf8c15bf6ff2305041737bca1023f4c721307ec23024a5e76b60797733d835aa"
+  "hash": "86f5e1ee787044ebc7fbf18535140bac045a87eadb9eb599bb7091f40076e5a6"
 }

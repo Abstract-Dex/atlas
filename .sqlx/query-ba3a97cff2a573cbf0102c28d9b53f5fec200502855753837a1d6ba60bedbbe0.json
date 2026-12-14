@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO passages (document_id, workspace_id, ordinal, text, headings, regions, kind, figure_id)\n         VALUES ($1, $2, $3, $4, '{}', $5, 'figure', $6)\n         ON CONFLICT (figure_id) WHERE figure_id IS NOT NULL DO UPDATE SET text = EXCLUDED.text\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "passages",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Text",
+        "Jsonb",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ba3a97cff2a573cbf0102c28d9b53f5fec200502855753837a1d6ba60bedbbe0"
+}

@@ -6,6 +6,7 @@
 
 pub mod api_keys;
 pub mod app;
+pub mod captioning;
 pub mod catalog;
 pub mod config;
 pub mod converter;

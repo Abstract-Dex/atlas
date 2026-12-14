@@ -7,6 +7,7 @@
 mod answers;
 mod api;
 mod boot;
+mod captioning;
 mod chat;
 mod converter;
 mod fallback;

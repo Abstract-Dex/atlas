@@ -1,5 +1,7 @@
 //! Documents: uploading them, their stage in the ingestion pipeline, and what
-//! conversion made of them (pages, passages and figures).
+//! conversion made of them (pages, passages and figures). A figure's caption
+//! is stored as a passage of kind `figure`, anchored to the figure's region,
+//! so search and citations treat it like any other passage.
 //!
 //! A document is identified by its content within a workspace, so uploading
 //! the same bytes again returns the existing document. Originals live in
@@ -27,6 +29,7 @@ pub enum Stage {
     Uploaded,
     Converting,
     Chunking,
+    Captioning,
     Embedding,
     Indexing,
     Indexed,
@@ -40,6 +43,7 @@ impl Stage {
             Stage::Uploaded => "uploaded",
             Stage::Converting => "converting",
             Stage::Chunking => "chunking",
+            Stage::Captioning => "captioning",
             Stage::Embedding => "embedding",
             Stage::Indexing => "indexing",
             Stage::Indexed => "indexed",
@@ -106,7 +110,7 @@ pub async fn upload(db: &PgPool, storage: &Storage, workspace_id: Uuid, filename
             .await?;
         return Ok(Uploaded { document_id, existing: true });
     }
-    jobs::enqueue(&mut tx, document_id).await?;
+    jobs::enqueue(&mut tx, document_id, jobs::Kind::Ingest).await?;
     tx.commit().await?;
     Ok(Uploaded { document_id, existing: false })
 }
@@ -126,6 +130,8 @@ pub struct Document {
     pub passage_count: Option<i32>,
     pub tags: Vec<String>,
     pub created_at: DateTime<Utc>,
+    /// How captioning went: how many figures were captioned, or why it was skipped.
+    pub captioning: Option<String>,
 }
 
 impl Document {
@@ -140,7 +146,7 @@ impl Document {
 
     /// Milliseconds spent in each finished stage, in pipeline order.
     pub fn durations(&self) -> Vec<(String, i64)> {
-        let order = ["uploaded", "converting", "chunking", "embedding", "indexing"];
+        let order = ["uploaded", "converting", "chunking", "captioning", "embedding", "indexing"];
         let mut durations: Vec<(String, i64)> = self
             .timings
             .as_object()
@@ -155,21 +161,21 @@ impl Document {
 
 /// One document of a workspace.
 pub async fn get(db: &PgPool, workspace_id: Uuid, id: Uuid) -> Result<Option<Document>> {
-    Ok(sqlx::query_as!(Document, "SELECT id, workspace_id, filename, size_bytes, storage_key, stage, timings, error, page_count, passage_count, tags, created_at FROM documents WHERE id = $1 AND workspace_id = $2", id, workspace_id)
+    Ok(sqlx::query_as!(Document, "SELECT id, workspace_id, filename, size_bytes, storage_key, stage, timings, error, page_count, passage_count, tags, created_at, captioning FROM documents WHERE id = $1 AND workspace_id = $2", id, workspace_id)
         .fetch_optional(db)
         .await?)
 }
 
 /// A workspace's documents, newest first.
 pub async fn list(db: &PgPool, workspace_id: Uuid) -> Result<Vec<Document>> {
-    Ok(sqlx::query_as!(Document, "SELECT id, workspace_id, filename, size_bytes, storage_key, stage, timings, error, page_count, passage_count, tags, created_at FROM documents WHERE workspace_id = $1 ORDER BY created_at DESC", workspace_id)
+    Ok(sqlx::query_as!(Document, "SELECT id, workspace_id, filename, size_bytes, storage_key, stage, timings, error, page_count, passage_count, tags, created_at, captioning FROM documents WHERE workspace_id = $1 ORDER BY created_at DESC", workspace_id)
         .fetch_all(db)
         .await?)
 }
 
 /// A document by id alone, for the worker.
 pub async fn for_job(db: &PgPool, id: Uuid) -> Result<Document> {
-    Ok(sqlx::query_as!(Document, "SELECT id, workspace_id, filename, size_bytes, storage_key, stage, timings, error, page_count, passage_count, tags, created_at FROM documents WHERE id = $1", id)
+    Ok(sqlx::query_as!(Document, "SELECT id, workspace_id, filename, size_bytes, storage_key, stage, timings, error, page_count, passage_count, tags, created_at, captioning FROM documents WHERE id = $1", id)
         .fetch_one(db)
         .await?)
 }
@@ -336,4 +342,76 @@ pub async fn store_conversion(
     .await?;
     tx.commit().await?;
     Ok(ids)
+}
+
+/// A stored figure, ready to caption.
+#[derive(Clone, Debug)]
+pub struct Figure {
+    pub id: Uuid,
+    pub ordinal: i32,
+    pub region: Region,
+    /// The caption printed in the document, if docling found one.
+    pub printed_caption: Option<String>,
+    /// Where its PNG crop is stored, if there is one.
+    pub image_key: Option<String>,
+}
+
+/// A document's figures that have a crop, in reading order.
+pub async fn figures(db: &PgPool, document_id: Uuid) -> Result<Vec<Figure>> {
+    let rows = sqlx::query!(
+        r#"SELECT id, ordinal, region AS "region: Json<Region>", printed_caption, image_key FROM figures
+           WHERE document_id = $1 AND image_key IS NOT NULL ORDER BY ordinal"#,
+        document_id
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| Figure { id: r.id, ordinal: r.ordinal, region: r.region.0, printed_caption: r.printed_caption, image_key: r.image_key })
+        .collect())
+}
+
+/// Stores a figure's caption as its passage, replacing the one it had; returns the passage's id,
+/// which stays the same across captions so the search indexes replace it rather than add one.
+pub async fn store_caption(db: &PgPool, document: &Document, figure: &Figure, caption: &str, text: &str) -> Result<Uuid> {
+    let mut tx = db.begin().await?;
+    sqlx::query!("UPDATE figures SET caption = $2 WHERE id = $1", figure.id, caption).execute(&mut *tx).await?;
+    // Figure passages come after the text in reading order.
+    let ordinal = 1_000_000 + figure.ordinal;
+    let id = sqlx::query_scalar!(
+        "INSERT INTO passages (document_id, workspace_id, ordinal, text, headings, regions, kind, figure_id)
+         VALUES ($1, $2, $3, $4, '{}', $5, 'figure', $6)
+         ON CONFLICT (figure_id) WHERE figure_id IS NOT NULL DO UPDATE SET text = EXCLUDED.text
+         RETURNING id",
+        document.id,
+        document.workspace_id,
+        ordinal,
+        text,
+        Json(vec![figure.region.clone()]) as _,
+        figure.id
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// Records how captioning went, for the Pipeline tab.
+pub async fn set_captioning(db: &PgPool, id: Uuid, note: &str) -> Result<()> {
+    sqlx::query!("UPDATE documents SET captioning = $2 WHERE id = $1", id, note).execute(db).await?;
+    Ok(())
+}
+
+/// Queues a job that captions an indexed document's figures again; false if it is not indexed.
+pub async fn recaption(db: &PgPool, workspace_id: Uuid, id: Uuid) -> Result<bool> {
+    let mut tx = db.begin().await?;
+    let indexed = sqlx::query_scalar!("SELECT id FROM documents WHERE id = $1 AND workspace_id = $2 AND stage = 'indexed'", id, workspace_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .is_some();
+    if indexed {
+        jobs::enqueue(&mut tx, id, jobs::Kind::Recaption).await?;
+    }
+    tx.commit().await?;
+    Ok(indexed)
 }

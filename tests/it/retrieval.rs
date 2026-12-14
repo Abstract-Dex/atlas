@@ -28,6 +28,7 @@ async fn index(t: &TestApp, workspace_id: Uuid, texts: &[&str]) {
         .iter()
         .zip(vectors)
         .map(|(text, dense)| IndexedPassage {
+            kind: "passage".into(),
             id: Uuid::new_v4(),
             workspace_id,
             document_id,

@@ -52,6 +52,9 @@ pub struct PassageRecord {
     /// The page the passage starts on.
     pub page: i32,
     pub regions: Vec<Region>,
+    /// passage, or figure for a figure's caption.
+    #[serde(default = "crate::qdrant::passage_kind")]
+    pub kind: String,
 }
 
 /// A passage that matched, with its text cropped around the matches.
@@ -154,6 +157,11 @@ impl Search {
     /// Replaces a document's passages, each with its dense vector.
     pub async fn index_passages(&self, document_id: Uuid, passages: &[IndexedPassage]) -> Result<()> {
         self.delete_passages(document_id).await?;
+        self.upsert_passages(passages).await
+    }
+
+    /// Adds passages with their dense vectors, replacing any with the same ids.
+    pub async fn upsert_passages(&self, passages: &[IndexedPassage]) -> Result<()> {
         let records: Vec<_> = passages
             .iter()
             .map(|p| {
@@ -165,6 +173,7 @@ impl Search {
                     "headings": p.headings,
                     "page": p.regions.first().map_or(1, |r| r.page),
                     "regions": p.regions,
+                    "kind": p.kind,
                     "_vectors": { EMBEDDER: p.dense },
                 })
             })

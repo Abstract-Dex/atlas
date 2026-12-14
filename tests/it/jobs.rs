@@ -20,7 +20,7 @@ async fn concurrent_workers_never_claim_the_same_job() {
         .fetch_one(&t.app.db)
         .await
         .unwrap();
-        jobs::enqueue(&mut t.app.db.acquire().await.unwrap(), id).await.unwrap();
+        jobs::enqueue(&mut t.app.db.acquire().await.unwrap(), id, jobs::Kind::Ingest).await.unwrap();
     }
 
     let claimers = (0..8).map(|_| {
