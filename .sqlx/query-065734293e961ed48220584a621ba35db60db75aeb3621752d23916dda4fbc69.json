@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO passages (document_id, workspace_id, ordinal, text, headings, regions, kind, figure_id)\n         VALUES ($1, $2, $3, $4, '{}', $5, 'figure', $6)\n         ON CONFLICT (figure_id) WHERE figure_id IS NOT NULL DO UPDATE SET text = EXCLUDED.text\n         RETURNING id",
+  "query": "INSERT INTO passages (document_id, workspace_id, ordinal, text, headings, regions, kind, figure_id, generation)\n         VALUES ($1, $2, $3, $4, '{}', $5, 'figure', $6, $7)\n         ON CONFLICT (figure_id) WHERE figure_id IS NOT NULL DO UPDATE SET text = EXCLUDED.text\n         RETURNING id",
   "describe": {
     "columns": [
       {
@@ -22,12 +22,13 @@
         "Int4",
         "Text",
         "Jsonb",
-        "Uuid"
+        "Uuid",
+        "Int4"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "ba3a97cff2a573cbf0102c28d9b53f5fec200502855753837a1d6ba60bedbbe0"
+  "hash": "065734293e961ed48220584a621ba35db60db75aeb3621752d23916dda4fbc69"
 }

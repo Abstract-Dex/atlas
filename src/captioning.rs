@@ -50,7 +50,7 @@ pub struct Captioned {
 /// Captions the document's figures, stores each caption as a figure passage and records how it went.
 pub async fn caption(app: &App, document: &Document) -> anyhow::Result<Vec<Captioned>> {
     let figures: Vec<Figure> =
-        documents::figures(&app.db, document.id).await?.into_iter().filter(|f| worth_captioning(&f.region)).take(MAX_FIGURES).collect();
+        documents::figures(&app.db, document).await?.into_iter().filter(|f| worth_captioning(&f.region)).take(MAX_FIGURES).collect();
     if figures.is_empty() {
         documents::set_captioning(&app.db, document.id, "No figures to caption").await?;
         return Ok(Vec::new());

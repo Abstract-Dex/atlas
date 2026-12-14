@@ -1,7 +1,8 @@
 //! The ingestion queue: jobs in Postgres, claimed with `FOR UPDATE SKIP LOCKED`.
 //!
 //! Any number of `atlas worker` processes may claim at once and never get the
-//! same job. A job ingests a document, or captions its figures again. A job gets three attempts with exponential backoff, then fails.
+//! same job. A job ingests a document, ingests it again, captions its
+//! figures again, or removes a deleted document from every store. A job gets three attempts with exponential backoff, then fails.
 //! A job left running by a worker that died is claimed again after an hour.
 
 use std::time::Duration;
@@ -20,6 +21,10 @@ pub enum Kind {
     Ingest,
     /// Caption a document's figures again, replacing their passages.
     Recaption,
+    /// Ingest an indexed document again, swapping in its new passages once they are indexed.
+    Reingest,
+    /// Remove a deleted document from every store.
+    Delete,
 }
 
 impl Kind {
@@ -27,11 +32,18 @@ impl Kind {
         match self {
             Kind::Ingest => "ingest",
             Kind::Recaption => "recaption",
+            Kind::Reingest => "reingest",
+            Kind::Delete => "delete",
         }
     }
 
     fn parse(name: &str) -> Kind {
-        if name == "recaption" { Kind::Recaption } else { Kind::Ingest }
+        match name {
+            "recaption" => Kind::Recaption,
+            "reingest" => Kind::Reingest,
+            "delete" => Kind::Delete,
+            _ => Kind::Ingest,
+        }
     }
 }
 

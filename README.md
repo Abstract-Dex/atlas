@@ -82,6 +82,8 @@ Each passage is also indexed in Meilisearch with the same dense vector, given as
 
 The Pipeline tab refreshes every two seconds. It shows each document's stage (uploaded, converting, chunking, captioning, embedding, indexing, indexed), the time spent in each stage, page and passage counts, how captioning went, the queue depth and any error. A job gets three attempts with backoff (`ATLAS_JOB_BACKOFF_SECS`, 10 s by default, doubled per attempt). After that it is marked failed and offers **Retry**.
 
+**Re-ingest** runs the whole pipeline again for an indexed document. Passages and figures are built in generations: the new generation is stored and indexed beside the live one, then swapped in with one Postgres update, and both searches keep only live passages. So search shows the old passages until the new ones are indexed, then only the new ones, never a gap or a mix. A re-ingest that fails leaves the old passages in place and says so in the Pipeline tab. **Delete** hides a document from browse, search and Harness retrieval at once; a job then removes it from Qdrant, Meilisearch, SeaweedFS and Postgres.
+
 docling's models (layout, OCR, TableFormer) and multilingual-e5-small are baked into the image by `scripts/fetch-models.sh`, which pins every file by its SHA-256. At run time nothing is fetched from a model hub. All docling crates are pinned to one exact version.
 
 ## The Knowledge tab and `/v1/search`

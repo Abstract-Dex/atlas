@@ -14,6 +14,7 @@ mod fallback;
 mod gateway;
 mod harness;
 mod jobs;
+mod lifecycle;
 mod memory;
 mod monthly_cap;
 mod onboarding;

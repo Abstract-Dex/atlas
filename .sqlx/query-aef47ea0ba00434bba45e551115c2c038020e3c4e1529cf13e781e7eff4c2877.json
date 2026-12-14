@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, text FROM passages WHERE document_id = $1 AND workspace_id = $2\n           AND regions @> jsonb_build_array(jsonb_build_object('page', $3::int)) ORDER BY ordinal",
+  "query": "SELECT id, text FROM passages WHERE document_id = $1 AND workspace_id = $2\n           AND generation = (SELECT generation FROM documents WHERE id = $1) AND regions @> jsonb_build_array(jsonb_build_object('page', $3::int)) ORDER BY ordinal",
   "describe": {
     "columns": [
       {
@@ -38,5 +38,5 @@
       false
     ]
   },
-  "hash": "cd0584033505ad3380ec07bca564e173aeace456bf88378ccecd892d62434705"
+  "hash": "aef47ea0ba00434bba45e551115c2c038020e3c4e1529cf13e781e7eff4c2877"
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO documents (id, workspace_id, sha256, filename, size_bytes, storage_key)\n         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (workspace_id, sha256) DO NOTHING RETURNING id",
+  "query": "SELECT id FROM documents WHERE id = $1 AND workspace_id = $2 AND stage = 'indexed' AND deleted_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -18,16 +18,12 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Uuid",
-        "Text",
-        "Text",
-        "Int8",
-        "Text"
+        "Uuid"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "e783a2f8c73f895e63466993cad7a0e9d2afe37d1d2aea7686419e71cd66cc94"
+  "hash": "6c57f2ee283d836ab2b976a45f946e8fb8d8f4ebdde8fb292ccc0b5b7c534e83"
 }

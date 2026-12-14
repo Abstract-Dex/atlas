@@ -11,7 +11,7 @@ use qdrant_client::{
     Payload, Qdrant,
     qdrant::{
         Condition, CreateCollectionBuilder, CreateFieldIndexCollectionBuilder, DeletePointsBuilder, Distance,
-        Document, FieldType, Filter, KeywordIndexParamsBuilder, Modifier, PointStruct, PrefetchQueryBuilder, Query,
+        Document, FieldType, Filter, KeywordIndexParamsBuilder, Modifier, PointId, PointStruct, PrefetchQueryBuilder, Query,
         QueryPointsBuilder, RrfBuilder, SparseVectorParamsBuilder, SparseVectorsConfigBuilder, UpsertPointsBuilder,
         Vector, VectorParamsBuilder, VectorsConfigBuilder,
     },
@@ -147,6 +147,16 @@ impl Passages {
     pub async fn delete_document(&self, document_id: Uuid) -> Result<()> {
         let filter = Filter::must([Condition::matches("document_id", document_id.to_string())]);
         self.client.delete_points(DeletePointsBuilder::new(&self.collection).points(filter).wait(true)).await?;
+        Ok(())
+    }
+
+    /// Removes passages from the index by id.
+    pub async fn delete_ids(&self, ids: &[Uuid]) -> Result<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let points: Vec<PointId> = ids.iter().map(|id| PointId::from(id.to_string())).collect();
+        self.client.delete_points(DeletePointsBuilder::new(&self.collection).points(points).wait(true)).await?;
         Ok(())
     }
 

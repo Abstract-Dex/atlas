@@ -191,6 +191,19 @@ impl Search {
         self.done(index.delete_documents_with(DocumentDeletionQuery::new(&index).with_filter(&filter)).await?).await
     }
 
+    /// Removes passages by id.
+    pub async fn delete_passage_ids(&self, ids: &[Uuid]) -> Result<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        self.done(self.client.index(&self.passages).delete_documents(ids).await?).await
+    }
+
+    /// Removes a document's browse record.
+    pub async fn delete_document(&self, document_id: Uuid) -> Result<()> {
+        self.done(self.client.index(&self.documents).delete_document(document_id).await?).await
+    }
+
     /// Adds or updates a document's browse record.
     pub async fn put_document(&self, record: &DocumentRecord) -> Result<()> {
         self.done(self.client.index(&self.documents).add_or_replace(std::slice::from_ref(record), Some("id")).await?).await

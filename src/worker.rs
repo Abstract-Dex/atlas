@@ -3,9 +3,13 @@
 //! One loop runs per CPU core. Each claims a job, converts the PDF, cuts it
 //! into passages and stores them, captions its figures, embeds both and
 //! indexes them in Qdrant and in Meilisearch, moving the document's stage as
-//! it goes so the Pipeline tab can show it live. A re-caption job runs only
-//! the captioning stage again and replaces the figure passages in place.
-//! When a job ends, the document's browse record in Meilisearch is updated.
+//! it goes so the Pipeline tab can show it live. Ingesting and re-ingesting
+//! are the same job: it builds the document's next generation of passages
+//! beside the live one, swaps it in, then removes the old one from the
+//! indexes. A re-caption job runs only the captioning stage again and
+//! replaces the figure passages in place. A delete job removes a deleted
+//! document from Qdrant, Meilisearch, SeaweedFS and Postgres. When any other
+//! job ends, the document's browse record in Meilisearch is updated.
 //! Conversion and embedding run on blocking threads.
 
 use std::{sync::Arc, time::Duration};
@@ -51,30 +55,36 @@ pub fn spawn(app: App, converter: Arc<Converter>, loops: usize) -> Vec<JoinHandl
 /// Runs one attempt of a job and records how it ended.
 async fn run(app: &App, converter: &Arc<Converter>, job: Job) {
     let outcome = match job.kind {
-        Kind::Ingest => ingest(app, converter, &job).await,
+        Kind::Ingest | Kind::Reingest => ingest(app, converter, &job).await,
         Kind::Recaption => recaption(app, &job).await,
+        Kind::Delete => remove(app, &job).await,
     };
     let recorded = match outcome {
         Ok(()) => jobs::succeed(&app.db, &job).await,
         Err(error) => {
             let message = format!("{error:#}");
-            tracing::warn!(document = %job.document_id, attempt = job.attempt, error = message, "ingestion failed");
-            match jobs::fail(&app.db, &job, &message, app.config.job_backoff).await {
-                // A failed re-caption leaves the document indexed with its old captions.
-                Ok(Failure::GaveUp) if job.kind == Kind::Recaption => {
-                    documents::set_stage(&app.db, job.document_id, Stage::Indexed, Some(&format!("Re-caption failed: {message}"))).await
-                }
-                Ok(Failure::GaveUp) => documents::set_stage(&app.db, job.document_id, Stage::Failed, Some(&message)).await,
-                Ok(Failure::Retrying) if job.kind == Kind::Recaption => Ok(()),
-                Ok(Failure::Retrying) => {
+            tracing::warn!(document = %job.document_id, kind = ?job.kind, attempt = job.attempt, error = message, "job failed");
+            match (jobs::fail(&app.db, &job, &message, app.config.job_backoff).await, job.kind) {
+                (Ok(Failure::GaveUp), Kind::Ingest) => documents::set_stage(&app.db, job.document_id, Stage::Failed, Some(&message)).await,
+                (Ok(Failure::Retrying), Kind::Ingest) => {
                     let note = format!("Attempt {} of {} failed, retrying: {message}", job.attempt, jobs::MAX_ATTEMPTS);
                     documents::set_stage(&app.db, job.document_id, Stage::Uploaded, Some(&note)).await
                 }
-                Err(error) => Err(error),
+                // A failed re-caption or re-ingest leaves the document indexed as it was.
+                (Ok(Failure::GaveUp), Kind::Recaption) => {
+                    documents::set_stage(&app.db, job.document_id, Stage::Indexed, Some(&format!("Re-caption failed: {message}"))).await
+                }
+                (Ok(Failure::GaveUp), Kind::Reingest) => {
+                    documents::set_stage(&app.db, job.document_id, Stage::Indexed, Some(&format!("Re-ingest failed: {message}"))).await
+                }
+                // A deleted document stays hidden whatever happens to its job.
+                (Ok(_), _) => Ok(()),
+                (Err(error), _) => Err(error),
             }
         }
     };
     let synced = match recorded {
+        Ok(()) if job.kind == Kind::Delete => Ok(()),
         Ok(()) => knowledge::sync_document(app, job.document_id).await,
         Err(error) => Err(error),
     };
@@ -83,8 +93,12 @@ async fn run(app: &App, converter: &Arc<Converter>, job: Job) {
     }
 }
 
+/// Builds the document's next generation of passages beside the live one, then swaps it in.
+/// A failed attempt leaves the live generation as it was; the next attempt discards what it built.
 async fn ingest(app: &App, converter: &Arc<Converter>, job: &Job) -> Result<()> {
-    let document = documents::for_job(&app.db, job.document_id).await?;
+    let live = documents::for_job(&app.db, job.document_id).await?;
+    forget(app, documents::discard_unfinished(&app.db, live.id).await?).await?;
+    let document = Document { generation: live.generation + 1, ..live };
     documents::set_stage(&app.db, document.id, Stage::Converting, None).await?;
     let pdf = app.storage.get(&document.storage_key).await?;
     let worker = converter.clone();
@@ -95,6 +109,7 @@ async fn ingest(app: &App, converter: &Arc<Converter>, job: &Job) -> Result<()> 
     let source = converted.clone();
     let passages = tokio::task::spawn_blocking(move || worker.passages(&source)).await?;
     let ids = documents::store_conversion(&app.db, &app.storage, &document, &converted, &passages).await?;
+    let (page_count, passage_count) = (converted.pages.len() as i32, passages.len() as i32);
 
     documents::set_stage(&app.db, document.id, Stage::Captioning, None).await?;
     let figures = captioning::caption(app, &document).await?;
@@ -104,10 +119,30 @@ async fn ingest(app: &App, converter: &Arc<Converter>, job: &Job) -> Result<()> 
     drafts.extend(figures.into_iter().map(figure_draft));
     let indexed = embed(app, &document, drafts).await?;
 
+    // Searches keep only live passages, so the new ones stay hidden until the swap.
     documents::set_stage(&app.db, document.id, Stage::Indexing, None).await?;
-    app.search.index_passages(document.id, &indexed).await?;
-    app.passages.index_document(document.id, indexed).await?;
+    app.search.upsert_passages(&indexed).await?;
+    app.passages.upsert(indexed).await?;
+    let old = documents::swap(&app.db, &document, page_count, passage_count).await?;
+    forget(app, old).await?;
     documents::set_stage(&app.db, document.id, Stage::Indexed, None).await
+}
+
+/// Removes passages from both indexes.
+async fn forget(app: &App, ids: Vec<uuid::Uuid>) -> Result<()> {
+    app.search.delete_passage_ids(&ids).await?;
+    app.passages.delete_ids(&ids).await
+}
+
+/// Removes a deleted document from Qdrant, Meilisearch, SeaweedFS and, last, Postgres.
+async fn remove(app: &App, job: &Job) -> Result<()> {
+    let document = documents::for_job(&app.db, job.document_id).await?;
+    app.passages.delete_document(document.id).await?;
+    app.search.delete_passages(document.id).await?;
+    app.search.delete_document(document.id).await?;
+    // The original and the figure crops.
+    app.storage.delete_prefix(&format!("{}/documents/{}", document.workspace_id, document.id)).await?;
+    documents::purge(&app.db, document.id).await
 }
 
 /// Captions an indexed document's figures again. Each figure keeps its passage id,

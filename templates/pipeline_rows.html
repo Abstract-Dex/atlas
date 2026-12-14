@@ -22,7 +22,9 @@
         <form method="post" action="/documents/{{ document.id }}/retry"><button class="rounded border border-slate-300 px-3 py-1">Retry</button></form>
         {% else if document.stage == "indexed" %}
         <form method="post" action="/documents/{{ document.id }}/recaption"><button class="rounded border border-slate-300 px-3 py-1">Re-caption</button></form>
+        <form method="post" action="/documents/{{ document.id }}/reingest" class="mt-1"><button class="rounded border border-slate-300 px-3 py-1">Re-ingest</button></form>
         {% endif %}
+        <form method="post" action="/documents/{{ document.id }}/delete" class="mt-1" onsubmit="return confirm('Delete this document from every store?')"><button class="rounded border border-red-300 px-3 py-1 text-red-700">Delete</button></form>
       </td>
     </tr>
     {% else %}

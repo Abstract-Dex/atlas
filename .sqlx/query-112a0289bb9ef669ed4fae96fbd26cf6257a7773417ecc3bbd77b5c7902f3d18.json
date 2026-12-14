@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "DELETE FROM passages WHERE document_id = $1",
+  "query": "DELETE FROM documents WHERE id = $1 AND deleted_at IS NOT NULL",
   "describe": {
     "columns": [],
     "parameters": {
@@ -10,5 +10,5 @@
     },
     "nullable": []
   },
-  "hash": "be79eaf2db2218758a00ccb8d66468882f9eb5dcd7eba0d1017812138cc7e049"
+  "hash": "112a0289bb9ef669ed4fae96fbd26cf6257a7773417ecc3bbd77b5c7902f3d18"
 }

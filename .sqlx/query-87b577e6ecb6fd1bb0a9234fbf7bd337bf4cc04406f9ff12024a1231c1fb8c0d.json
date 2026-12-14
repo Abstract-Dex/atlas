@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM figures WHERE document_id = $1 AND generation <> $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "87b577e6ecb6fd1bb0a9234fbf7bd337bf4cc04406f9ff12024a1231c1fb8c0d"
+}

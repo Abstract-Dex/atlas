@@ -2,7 +2,8 @@
 //!
 //! The page polls a fragment of document rows every two seconds, so stages
 //! move live without a frontend build. Each row shows how captioning went
-//! and offers Re-caption once the document is indexed.
+//! and offers Re-caption and Re-ingest once the document is indexed, and
+//! Delete always.
 
 use askama::Template;
 use axum::{
@@ -29,6 +30,8 @@ pub fn routes() -> Router<App> {
         .route("/documents", post(upload).layer(DefaultBodyLimit::max(MAX_BYTES + 1024 * 1024)))
         .route("/documents/{id}/retry", post(retry))
         .route("/documents/{id}/recaption", post(recaption))
+        .route("/documents/{id}/reingest", post(reingest))
+        .route("/documents/{id}/delete", post(delete))
 }
 
 #[derive(Template)]
@@ -118,6 +121,18 @@ async fn retry(State(app): State<App>, shell: InWorkspace, Path(id): Path<Uuid>)
 }
 
 async fn recaption(State(app): State<App>, shell: InWorkspace, Path(id): Path<Uuid>) -> Result<Redirect, WebError> {
-    documents::recaption(&app.db, shell.workspace.id, id).await?;
+    documents::enqueue_for_indexed(&app.db, shell.workspace.id, id, jobs::Kind::Recaption).await?;
+    Ok(Redirect::to("/pipeline"))
+}
+
+async fn reingest(State(app): State<App>, shell: InWorkspace, Path(id): Path<Uuid>) -> Result<Redirect, WebError> {
+    documents::enqueue_for_indexed(&app.db, shell.workspace.id, id, jobs::Kind::Reingest).await?;
+    Ok(Redirect::to("/pipeline"))
+}
+
+async fn delete(State(app): State<App>, shell: InWorkspace, Path(id): Path<Uuid>) -> Result<Redirect, WebError> {
+    if documents::delete(&app.db, shell.workspace.id, id).await? {
+        app.search.delete_document(id).await?;
+    }
     Ok(Redirect::to("/pipeline"))
 }
