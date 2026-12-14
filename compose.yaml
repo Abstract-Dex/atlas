@@ -7,6 +7,8 @@ name: atlas
 x-atlas: &atlas
   build: .
   image: atlas:latest
+  # Built from this repository, never pulled: there is no atlas image in a registry.
+  pull_policy: build
   restart: unless-stopped
   volumes:
     - secrets:/secrets:ro
@@ -16,6 +18,7 @@ services:
   init:
     build: .
     image: atlas:latest
+    pull_policy: build
     command: init
     volumes:
       - secrets:/secrets
