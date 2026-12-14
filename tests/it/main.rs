@@ -6,6 +6,7 @@
 
 mod boot;
 mod chat;
+mod fallback;
 mod gateway;
 mod monthly_cap;
 mod onboarding;

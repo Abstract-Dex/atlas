@@ -76,6 +76,43 @@
    "expiration_date": null
   },
   {
+   "id": "acme/medium-tools",
+   "canonical_slug": "acme/medium-tools",
+   "name": "Acme: Medium Tools",
+   "created": 1790000000,
+   "description": "Fixture model.",
+   "context_length": 200000,
+   "architecture": {
+    "modality": "text->text",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "text"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.0000012",
+    "completion": "0.0000048"
+   },
+   "top_provider": {
+    "context_length": 200000,
+    "max_completion_tokens": 16384,
+    "is_moderated": false
+   },
+   "per_request_limits": null,
+   "supported_parameters": [
+    "max_tokens",
+    "temperature",
+    "tools",
+    "tool_choice"
+   ],
+   "default_parameters": {},
+   "expiration_date": null
+  },
+  {
    "id": "acme/large-tools",
    "canonical_slug": "acme/large-tools",
    "name": "Acme: Large Tools",

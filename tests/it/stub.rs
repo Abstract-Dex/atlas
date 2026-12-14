@@ -21,6 +21,8 @@ use crate::support::VALID_KEY;
 #[derive(Clone, Debug)]
 pub enum Reply {
     Text(String),
+    /// An HTTP error from the provider.
+    Error(u16),
 }
 
 /// What the stub's Jev answers to one decision request.
@@ -140,7 +142,13 @@ async fn completions(State(script): Shared, Json(request): Json<Value>) -> Respo
         "prompt_tokens": PROMPT_TOKENS, "completion_tokens": COMPLETION_TOKENS,
         "total_tokens": PROMPT_TOKENS + COMPLETION_TOKENS, "cost": COST
     });
-    let Reply::Text(text) = reply;
+    let text = match reply {
+        Reply::Error(status) => {
+            let error = json!({ "error": { "code": status, "message": "provider error" } });
+            return (StatusCode::from_u16(status).unwrap(), Json(error)).into_response();
+        }
+        Reply::Text(text) => text,
+    };
     if request["stream"].as_bool() != Some(true) {
         return Json(json!({
             "id": "gen-1", "object": "chat.completion", "created": 1, "model": model,

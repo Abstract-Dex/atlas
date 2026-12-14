@@ -163,6 +163,25 @@ impl Pool {
         up.chain(down)
             .find_map(|tier| in_tier(tier).min_by(|a, b| a.model.price().total_cmp(&b.model.price())))
     }
+
+    /// Where a call goes after a provider error: the cheapest untried model that meets
+    /// `needs` in `tier`, else in the tiers above it. Never a model outside the pool.
+    pub fn fallback(&self, tier: Tier, needs: Needs, tried: &[String]) -> Option<&PoolModel> {
+        Tier::ALL.into_iter().filter(|t| *t >= tier).find_map(|t| self.cheapest(t, needs, tried))
+    }
+
+    /// Where a call goes after repeated invalid output: the cheapest untried model
+    /// that meets `needs` in a tier above `tier`.
+    pub fn escalation(&self, tier: Tier, needs: Needs, tried: &[String]) -> Option<&PoolModel> {
+        Tier::ALL.into_iter().filter(|t| *t > tier).find_map(|t| self.cheapest(t, needs, tried))
+    }
+
+    fn cheapest(&self, tier: Tier, needs: Needs, tried: &[String]) -> Option<&PoolModel> {
+        self.models
+            .iter()
+            .filter(|m| m.tier == Some(tier) && needs.met_by(&m.model) && !tried.contains(&m.model.id))
+            .min_by(|a, b| a.model.price().total_cmp(&b.model.price()))
+    }
 }
 
 /// Sorts available models by price into thirds, anchored at the top so a small
@@ -296,6 +315,24 @@ mod tests {
         assert_eq!(pool.pick(Tier::Medium, Needs::default()).unwrap().model.id, "no-tools");
         assert_eq!(pool.pick(Tier::Medium, needs).unwrap().model.id, "dear");
         assert!(pool.pick(Tier::Small, Needs { vision: true, ..Needs::default() }).is_none());
+    }
+
+    #[test]
+    fn fallback_stays_in_the_tier_then_moves_up_and_escalation_moves_up() {
+        let pool = Pool::new(vec![
+            model("small", 1.0, None),
+            model("medium-a", 2.0, None),
+            model("medium-b", 3.0, Some(Tier::Medium)),
+            model("large", 4.0, None),
+        ]);
+        let id = |m: Option<&PoolModel>| m.map(|m| m.model.id.clone());
+        let tried = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let none = Needs::default();
+        assert_eq!(id(pool.fallback(Tier::Medium, none, &tried(&["medium-a"]))), Some("medium-b".into()));
+        assert_eq!(id(pool.fallback(Tier::Medium, none, &tried(&["medium-a", "medium-b"]))), Some("large".into()));
+        assert_eq!(id(pool.fallback(Tier::Large, none, &tried(&["large"]))), None, "never back down, never outside the pool");
+        assert_eq!(id(pool.escalation(Tier::Small, none, &tried(&["small"]))), Some("medium-a".into()));
+        assert_eq!(id(pool.escalation(Tier::Large, none, &tried(&["large"]))), None);
     }
 
     #[test]

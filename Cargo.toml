@@ -18,6 +18,7 @@ chacha20poly1305 = "0.10"
 chrono = { version = "0.4.46", features = ["serde"] }
 clap = { version = "4", features = ["derive", "env"] }
 futures = "0.3.34"
+http = "1"
 meilisearch-sdk = "0.33"
 qdrant-client = "1.20"
 rand = "0.9"

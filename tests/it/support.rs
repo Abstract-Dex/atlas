@@ -210,6 +210,8 @@ pub struct LedgerRow {
     pub agent_role: String,
     pub tier: Option<String>,
     pub reason: String,
+    pub step: String,
+    pub error: Option<String>,
 }
 
 /// The workspace's ledger, oldest first.

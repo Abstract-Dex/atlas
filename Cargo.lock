@@ -233,6 +233,7 @@ dependencies = [
  "clap",
  "dotenvy",
  "futures",
+ "http",
  "meilisearch-sdk",
  "qdrant-client",
  "rand 0.9.5",

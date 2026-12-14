@@ -19,7 +19,7 @@ use rig_core::{
 use sqlx::PgPool;
 use uuid::Uuid;
 
-pub use metered::Metered;
+pub use metered::{Control, Metered};
 
 use crate::{
     config::Config,
@@ -123,10 +123,12 @@ pub struct Decision {
     pub reason: String,
 }
 
-/// A rig completion model bound to the routed pool model, metered on every call.
+/// A rig completion model bound to the routed pool model, metered on every call,
+/// and the control the Harness uses to report invalid output.
 pub struct Routed {
     pub model: Model<Chat, Metered>,
     pub decision: Decision,
+    pub control: Control,
 }
 
 /// Why the gateway would not serve a call.
@@ -186,7 +188,9 @@ impl Gateway {
         };
         let wanted = policy.tier(task_type, difficulty);
         let Some(chosen) = pool.pick(wanted, call.needs) else {
-            return Err(GatewayError::Unservable(describe(call.needs)));
+            let needs = describe(call.needs);
+            monthly_cap::record_refusal(&self.db, call.workspace_id, "unservable", call.role.as_str(), &needs).await?;
+            return Err(GatewayError::Unservable(needs));
         };
         let tier = chosen.tier.unwrap_or(wanted);
         let decision = Decision {
@@ -198,8 +202,8 @@ impl Gateway {
             reason: format!("{why} → {} → {tier} → {}", policy.as_str(), chosen.model.id),
         };
         let wire = OpenAIConfig::with_key(&OPENROUTER, key).with_base_url(&self.base_url).chat(&decision.model);
-        let transport = Metered::new(self.db.clone(), self.http.clone(), Arc::new(call), decision.clone());
-        Ok(Routed { model: Model::new(wire, transport), decision })
+        let (transport, control) = Metered::new(self.db.clone(), self.http.clone(), Arc::new(call), decision.clone(), pool);
+        Ok(Routed { model: Model::new(wire, transport), decision, control })
     }
 
     /// Asks Jev for task type and difficulty, recording the call as routing for `routed`.
@@ -219,6 +223,8 @@ impl Gateway {
             agent_role: call.role.as_str().into(),
             tier: None,
             reason: format!("routing for {}", call.role.as_str()),
+            step: "routed".into(),
+            error: None,
         };
         ledger::record(&self.db, &entry).await?;
         Ok(answer)
