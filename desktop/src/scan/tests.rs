@@ -128,3 +128,12 @@ fn date_type_path_text_and_document_positions() -> Result<()> {
     assert_eq!(run("")?.options.len(), 2);
     Ok(())
 }
+
+#[test]
+fn receipt_search_can_treat_pipes_as_text() -> Result<()> {
+    let phrase = "A001 | Client name | INR 800";
+    let filter = Filter::parse(&format!("literal:{phrase}"))?;
+    assert!(filter.text.unwrap().is_match(phrase));
+    assert!(filter.path.is_none() && filter.extension.is_empty());
+    Ok(())
+}

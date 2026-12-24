@@ -38,8 +38,13 @@ fn literal(value: &str) -> Result<Option<Regex>> {
 impl Filter {
     fn parse(draft: &str) -> Result<Self> {
         ensure!(draft.len() <= 1024, "Limit folder filters to 1,024 bytes");
-        let mut fields = draft.split('|').map(str::trim);
-        let text = literal(fields.next().unwrap_or_default())?;
+        let (phrase, filters) = if let Some(value) = draft.strip_prefix("literal:") {
+            (value, "")
+        } else {
+            draft.split_once('|').unwrap_or((draft, ""))
+        };
+        let mut fields = filters.split('|').map(str::trim);
+        let text = literal(phrase.trim())?;
         let path = literal(fields.next().unwrap_or_default())?;
         let extension = fields.next().unwrap_or_default().to_ascii_lowercase();
         ensure!(
