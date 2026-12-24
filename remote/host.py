@@ -1,0 +1,80 @@
+"""One forced-command SSH request. The grants file belongs to this pairing."""
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+import zipfile
+
+LIMIT = 15 * 1024 * 1024
+
+
+def require(ok):
+    if not ok:
+        raise ValueError("Preview unavailable")
+
+
+def paragraph(data, number):
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        info = archive.getinfo("word/document.xml")
+        require(info.file_size <= 4 * 1024 * 1024)
+        xml = archive.read(info)
+    require(b"<!DOCTYPE" not in xml and b"\0" not in xml)
+    doc = ET.fromstring(xml)
+    word = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    for index, node in enumerate(doc.iter(word + "p"), 1):
+        if index == number:
+            return "".join(n.text or "" for n in node.iter(word + "t")).encode()
+    raise ValueError("Unknown paragraph")
+
+
+def serve(manifest, request, output):
+    operation, item, position = request.split()
+    require(operation in ("preview", "copy") and re.fullmatch("[a-f0-9]{32}", item))
+    number = int(position)
+    require(0 < number <= 100000)
+
+    def grant():
+        entry = json.loads(manifest.read_text())[item]
+        require(operation == "preview" or entry.get("export") is True)
+        return entry
+
+    entry = grant()
+    path = Path(entry["path"])
+    require(path.is_absolute() and path.resolve(strict=True) == path and path.is_file())
+    with path.open("rb") as source:
+        data = source.read(LIMIT + 1)
+    digest = hashlib.sha256(data).hexdigest()
+    require(len(data) <= LIMIT and digest == entry["sha256"])
+    kind = path.suffix.lower().lstrip(".")
+    require(kind in ("pdf", "docx"))
+    if operation == "copy":
+        payload = data
+    elif kind == "pdf":
+        page = str(number)
+        payload = subprocess.run(
+            ["pdftotext", "-f", page, "-l", page, "-", "-"], input=data,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10, check=True
+        ).stdout
+    else:
+        payload = paragraph(data, number)
+    require(0 < len(payload) <= (LIMIT if operation == "copy" else 256 * 1024))
+    header = f"{kind} {digest} {len(payload)}\n".encode()
+    for start in range(0, len(payload), 32768):
+        require(grant() == entry)
+        if start == 0:
+            output.write(header)
+        output.write(payload[start:start + 32768])
+        output.flush()
+    require(grant() == entry)
+
+
+if __name__ == "__main__":
+    try:
+        serve(Path(sys.argv[1]), os.environ["SSH_ORIGINAL_COMMAND"], sys.stdout.buffer)
+    except Exception:
+        sys.exit(1)

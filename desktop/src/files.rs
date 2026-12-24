@@ -202,7 +202,7 @@ pub struct Page {
 
 // Poll the short-lived process so a closed sidebar can stop even a slow parse.
 // Redirect output to an anonymous file to avoid pipe backpressure.
-fn helper(cmd: &mut Command, cancel: &Cancel) -> Result<Vec<u8>> {
+pub(crate) fn helper(cmd: &mut Command, cancel: &Cancel) -> Result<Vec<u8>> {
     use std::io::Seek;
     cancel.check()?;
     let mut output = tempfile::tempfile()?;
