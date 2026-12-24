@@ -85,13 +85,27 @@ impl Unit {
     }
 }
 
+fn decode_body(bytes: Vec<u8>) -> Result<String> {
+    let decode = match bytes.as_slice() {
+        [0xff, 0xfe, ..] => u16::from_le_bytes,
+        [0xfe, 0xff, ..] => u16::from_be_bytes,
+        _ => return Ok(String::from_utf8(bytes)?),
+    };
+    ensure!(bytes.len().is_multiple_of(2), "Truncated Word XML");
+    let units = bytes[2..]
+        .chunks_exact(2)
+        .map(|pair| decode([pair[0], pair[1]]));
+    Ok(char::decode_utf16(units).collect::<Result<String, _>>()?)
+}
+
 fn paragraphs(data: &[u8], cancel: &Cancel) -> Result<Vec<String>> {
     let mut archive = zip::ZipArchive::new(Cursor::new(data))?;
     let entry = archive.by_name("word/document.xml")?;
     ensure!(entry.size() <= XML_LIMIT, "DOCX body exceeds 4 MiB");
-    let mut xml = String::new();
-    entry.take(XML_LIMIT + 1).read_to_string(&mut xml)?;
-    ensure!(xml.len() as u64 <= XML_LIMIT, "DOCX body exceeds 4 MiB");
+    let mut bytes = Vec::new();
+    entry.take(XML_LIMIT + 1).read_to_end(&mut bytes)?;
+    ensure!(bytes.len() as u64 <= XML_LIMIT, "DOCX body exceeds 4 MiB");
+    let xml = decode_body(bytes)?;
     let document = Document::parse_with_options(
         &xml,
         ParsingOptions {
@@ -182,6 +196,20 @@ pub(crate) fn sample(namespace: &str, content: &str) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn utf16_body_requires_complete_units() -> Result<()> {
+        let xml = "<t>₹800 𐐀</t>";
+        for encode in [u16::to_le_bytes, u16::to_be_bytes] {
+            let bytes = format!("\u{feff}{xml}")
+                .encode_utf16()
+                .flat_map(encode)
+                .collect();
+            assert_eq!(decode_body(bytes)?, xml);
+        }
+        assert!(decode_body(vec![0xff, 0xfe, 1]).is_err());
+        Ok(())
+    }
 
     #[test]
     fn word_body_preserves_positions_and_ignores_revisions_and_formatting() -> Result<()> {
