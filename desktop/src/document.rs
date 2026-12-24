@@ -91,10 +91,9 @@ fn decode_body(bytes: Vec<u8>) -> Result<String> {
         [0xfe, 0xff, ..] => u16::from_be_bytes,
         _ => return Ok(String::from_utf8(bytes)?),
     };
-    ensure!(bytes.len().is_multiple_of(2), "Truncated Word XML");
-    let units = bytes[2..]
-        .chunks_exact(2)
-        .map(|pair| decode([pair[0], pair[1]]));
+    let (pairs, remainder) = bytes[2..].as_chunks::<2>();
+    ensure!(remainder.is_empty(), "Truncated Word XML");
+    let units = pairs.iter().copied().map(decode);
     Ok(char::decode_utf16(units).collect::<Result<String, _>>()?)
 }
 
