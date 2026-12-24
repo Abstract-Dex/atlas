@@ -35,6 +35,10 @@ const PAPER: u32 = 0xf5f7f7;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
+    DraftScanBook,
+    ApproveScanBook,
+    LoadScanBook,
+    RunScanBook,
     Browse,
     NewScan,
     ResumeScan,
@@ -456,7 +460,8 @@ impl Desktop {
         }
         self.selected = None;
         match action {
-            Browse | NewScan | ResumeScan | PauseScan | NextMatch | OpenMatch | NextGap => {
+            DraftScanBook | ApproveScanBook | LoadScanBook | RunScanBook | Browse | NewScan
+            | ResumeScan | PauseScan | NextMatch | OpenMatch | NextGap => {
                 self.folder_search(action, cx)
             }
             FindChats | NextCitation | Archive | ArchiveNext | ArchivePrev | ArchivePage => {
