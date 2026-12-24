@@ -37,6 +37,16 @@ pub struct Source {
 
 pub(crate) fn open(root: &Path, name: &Path) -> Result<File> {
     let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK;
+    let file = entry(root, name, flags)?;
+    ensure!(file.metadata()?.is_file(), "Select an ordinary file");
+    Ok(file)
+}
+
+pub(crate) fn metadata(root: &Path, name: &Path) -> Result<std::fs::Metadata> {
+    Ok(entry(root, name, OFlags::PATH | OFlags::CLOEXEC)?.metadata()?)
+}
+
+fn entry(root: &Path, name: &Path, flags: OFlags) -> Result<File> {
     ensure!(
         root.is_absolute() && name.is_relative(),
         "Select a file under the authorized folder"
@@ -55,7 +65,6 @@ pub(crate) fn open(root: &Path, name: &Path) -> Result<File> {
         Mode::empty(),
         ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
     )?);
-    ensure!(file.metadata()?.is_file(), "Select an ordinary file");
     Ok(file)
 }
 

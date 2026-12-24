@@ -10,6 +10,10 @@ Select a folder, approve read access and choose a PDF inside it. Search a page f
 
 For UTF-8 TXT or DOCX, the sidebar numbers lines or Word body paragraphs. **Ask about document** requests permission to send all extracted text up to 48,000 numbered bytes. The file menu offers **Detach** to return to ordinary chat. Previews support up to 64 KiB of text, with DOCX limited to a 15 MiB archive and 4 MiB body XML. The reader extracts plain text from the main document, including table paragraphs, and skips drawings and deleted runs.
 
+**Search folder** runs locally within the workspace grant. Use **New scan** with an empty draft to list supported documents, or type filters such as `installation | quotes | docx | 2026-01-01 | 2026-12-31` for text, relative path, type and inclusive UTC modification dates. Leave fields blank to omit them. Text search finds the first matching PDF page, TXT line or Word paragraph. **Next gap** shows skipped and failed entries.
+
+**Pause scan** and **Resume saved** use one saved queue per workspace. A new scan replaces the filters and results. Changing or revoking the folder clears them. Resume uses the saved file versions and already listed directories. Start a new scan to include changes. Limits are 4,096 entries per directory and 20,000 queued and processed entries combined. Directories exceeding either bound are reported as gaps.
+
 For questions, add an OpenAI, Anthropic or OpenRouter key in Settings. Atlas validates it with that provider before saving. Enter your question, choose **Ask about page**, review the disclosure and choose **Send once**. The provider receives the question and numbered text from the selected page. Auto chooses among the workspace’s assigned starter models. Click the routing control to pin one. Optional Jev routing sends up to 2,000 characters of the question to OpenRouter for classification.
 
 The prototype reserves estimated spend against USD 1 per question and USD 10 per workspace per UTC month. Direct calls use fixed token rates and OpenRouter uses reported cost. An uncertain charge holds its reservation. The desktop currently supports one saved key per provider across workspaces.

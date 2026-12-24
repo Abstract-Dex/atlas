@@ -21,6 +21,7 @@ impl Desktop {
     }
 
     pub(super) fn lock(&mut self, cx: &mut Context<Self>) {
+        self.search.clear();
         self.clear_claim();
         self.reset_review();
         self.memory = memory::View::default();
@@ -46,6 +47,7 @@ impl Desktop {
     }
 
     fn accept(&mut self, session: Session, cx: &mut Context<Self>) {
+        self.search.clear();
         self.clear_claim();
         self.pending = None;
         self.busy = false;
