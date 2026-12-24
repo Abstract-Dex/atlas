@@ -1,8 +1,14 @@
 # Development
 
-How to build, run and test Atlas from source. To install it with Docker, see the [README](../README.md).
+How to build, run and test Atlas from source. For Linux prerequisites see the [desktop guide](desktop.md). The [legacy service guide](legacy-service.md) covers Docker setup.
 
-## Desktop baseline
+## Desktop measurements
+
+The packaged desktop with folder search and saved playbooks used a 101 MiB stripped development executable in a 23 MiB archive. On the Ubuntu VM described below, SwiftShader displayed the login and benchmark PDF. The first frame callback took 309 ms, page 999 was ready in 1,029 ms and synthetic key handling to the next frame took 15.73 ms at p95 over 80 samples. Idle RSS was 65,356 KiB, sampled peak RSS including helpers was 90,388 KiB, idle CPU was 1.3% of one core and the process had zero listening sockets.
+
+The earlier llvmpipe runs below recorded callbacks even when the VM displayed a transparent window during later screenshot capture. Verify visible output separately when evaluating a driver.
+
+### Baseline and reproduction
 
 Run `cargo build --locked` then `python3 scripts/benchmark-desktop.py target/debug/atlas-desktop` in an active graphical session with psutil 6+ and Poppler utilities. The fixture streams into a 10,000-message list, scrolls and tabs through controls while opening page 999 of a 1,000-page PDF made by repeating the sample. The frame callback measures synthetic key handling to the next GPUI frame. Physical display latency and screen-reader compatibility still need device tests.
 

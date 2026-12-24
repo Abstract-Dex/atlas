@@ -1,6 +1,6 @@
-# How Atlas works
+# How the legacy service works
 
-What each part of Atlas does, in more detail than the [README](../README.md). The terms in bold are defined in the [glossary](../GLOSSARY.md), and the decisions behind them are in [the ADRs](adr/).
+For the native app, see the [desktop guide](desktop.md). For Docker setup, see the [legacy service guide](legacy-service.md). The terms in bold are defined in the [glossary](../GLOSSARY.md), and the decisions behind them are in [the ADRs](adr/).
 
 ## How it runs
 
