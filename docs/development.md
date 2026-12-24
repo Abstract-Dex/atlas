@@ -2,7 +2,17 @@
 
 How to build, run and test Atlas from source. To install it with Docker, see the [README](../README.md).
 
-Every service location can be overridden with an `ATLAS_*` variable, so `cargo run -- serve` and the tests can use services that are already running:
+## Desktop baseline
+
+Run `cargo build --locked` then `python3 scripts/benchmark-desktop.py target/debug/atlas-desktop` in an active graphical session with psutil 6+ and Poppler utilities. The fixture streams into a 10,000-message list, scrolls and tabs through controls while opening page 999 of a 1,000-page PDF made by repeating the sample. The frame callback measures synthetic key handling to the next GPUI frame. Physical display latency and screen-reader compatibility still need device tests.
+
+An Ubuntu 22.04 x86-64 VM with two vCPUs, 7.7 GiB RAM and X11 Mesa llvmpipe recorded 341 ms to the first frame, 1,340 ms to prepare the highlighted page, and 15.49 ms p95 across 71 frame callbacks during the prototype run. Idle RSS was 132,708 KiB with 0.7% of one core over three seconds. Peak sampled RSS including PDF helpers was 158,192 KiB. The application had zero observed TCP listeners. Other compilation work shared the VM.
+
+The dev desktop binary occupied 82 MiB with debug symbols disabled. The service binary occupied 307 MiB with application debug symbols plus 777 MiB of local models. The original service build reached a libstdc++ link failure at 9m04s on this image and needed a newer C++ runtime for ONNX. The existing routing fixture charges USD 0.000002 for Jev and USD 0.00042 per scripted completion (12 input, 4 output tokens). Live provider spend depends on the selected routes and usage.
+
+## Service development
+
+The default Cargo target is the desktop. For the legacy service use `cargo build -p atlas` and `cargo test -p atlas`. Every service location can be overridden with an `ATLAS_*` variable, so `cargo run -p atlas -- serve` and the tests can use services that are already running:
 
 | Variable | Default |
 | --- | --- |
@@ -20,8 +30,8 @@ Every service location can be overridden with an `ATLAS_*` variable, so `cargo r
 | `ATLAS_PREFIX` | `atlas`: the prefix of every collection and index |
 | `ATLAS_BIND` | `0.0.0.0:8080` |
 
-Run `scripts/fetch-models.sh` once from the repository root; it downloads the local models (about 830 MB) into `.models/`. `cargo test` runs the integration tests. If a `.env.dev` file sets the variables above, they use those services, creating only `atlas_*` collections and indexes. Otherwise they start their own containers with testcontainers.
+For legacy tests, run `scripts/fetch-models.sh` once from the repository root to download the local models (about 830 MB) into `.models/`. `cargo test -p atlas` runs the integration tests. If a `.env.dev` file sets the variables above, they use those services, creating only `atlas_*` collections and indexes. Otherwise they start their own containers with testcontainers.
 
-SQL is checked at compile time against `.sqlx/`. After changing a query or migration, run `cargo sqlx prepare -- --all-targets` against a migrated database.
+SQL is checked at compile time against `.sqlx/`. After changing a query or migration, run `cargo sqlx prepare -- -p atlas --all-targets` against a migrated database.
 
 The console's CSS is built with the Tailwind standalone CLI: `tailwindcss -i styles/app.css -o assets/app.css`. The Docker image does this for you.

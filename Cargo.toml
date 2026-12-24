@@ -1,3 +1,13 @@
+[workspace]
+members = ["desktop"]
+default-members = ["desktop"]
+exclude = ["desktop/xattr-compat"]
+
+# GPUI's zed-async-tar still requests xattr 0.2, which uses ENOATTR
+# removed from Linux libc bindings in 0.2.190. It only needs xattr::set.
+[patch.crates-io]
+xattr = { path = "desktop/xattr-compat" }
+
 [package]
 name = "atlas"
 version = "0.1.0"
@@ -51,6 +61,9 @@ testcontainers = { version = "0.29", features = ["blocking"] }
 # Dependencies build without debug info, which keeps target/ far smaller.
 # Atlas's own code keeps full debug info and backtraces.
 [profile.dev.package."*"]
+debug = false
+
+[profile.dev.package.atlas-desktop]
 debug = false
 
 # Release builds drop their symbols: the image ships a smaller binary.

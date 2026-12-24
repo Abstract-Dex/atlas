@@ -1,5 +1,6 @@
 .env.dev
 .env
 /target
+/desktop/target
 /assets/app.css
 /.models

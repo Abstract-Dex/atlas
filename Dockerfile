@@ -12,7 +12,7 @@ COPY . .
 ENV SQLX_OFFLINE=true
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked && cp target/release/atlas /usr/local/bin/atlas
+    cargo build -p atlas --release --locked && cp target/release/atlas /usr/local/bin/atlas
 RUN tailwindcss --input styles/app.css --output assets/app.css --minify
 
 # The models run locally, so the image needs no network access to model hubs.

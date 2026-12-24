@@ -2,7 +2,22 @@
 
 [![CI](https://github.com/Abstract-Dex/atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/Abstract-Dex/atlas/actions/workflows/ci.yml)
 
-A self-hosted document AI platform. Upload documents, search them, and chat with an AI that cites them, with every model call routed and metered.
+## Atlas Desktop · Linux prototype
+
+The default build opens a native GPUI window. Select a folder, approve read access and choose a PDF inside it. Search a page for a phrase to see the highlighted line beside the conversation. Tab and Shift+Tab move between actions, Enter selects, Page Up and Page Down scroll history, and Escape closes the menu or sidebar.
+
+On Ubuntu with Rust stable, a Vulkan driver and a desktop session with an XDG file chooser, run
+
+```sh
+sudo apt install build-essential pkg-config libxkbcommon-x11-dev libfontconfig-dev libwayland-dev libxcb1-dev libx11-xcb-dev poppler-utils
+cargo run --locked
+```
+
+Run `scripts/check-desktop.sh` to inspect dependency isolation, then `cargo test --locked` for the desktop suite. The preview uses Poppler on demand. The prototype reads local files and leaves existing installations and their data in place.
+
+## Existing service and recovery path
+
+Keep the original installation, volumes and secrets for recovery. Use `cargo build -p atlas --locked` for the service binary. The Compose deployment below also provides the API endpoints used by other applications.
 
 Atlas is one Rust binary beside Postgres, SeaweedFS, Qdrant and Meilisearch. Models come only from OpenRouter.
 
