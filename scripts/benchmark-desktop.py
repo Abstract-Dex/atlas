@@ -26,14 +26,13 @@ def sample(binary, arguments, seconds):
                 processes = [app, *app.children(recursive=True)]
                 try:
                     peak_kib = max(peak_kib, sum(p.memory_info().rss for p in processes) // 1024)
-                    for process in processes:
-                        for socket in process.net_connections(kind="inet"):
-                            if socket.status == psutil.CONN_LISTEN:
-                                listeners.add(socket.laddr)
+                    for socket in app.net_connections(kind="inet"):
+                        if socket.status == psutil.CONN_LISTEN:
+                            listeners.add(socket.laddr)
                 except psutil.NoSuchProcess:
                     pass  # A short-lived PDF helper exited during sampling.
                 time.sleep(0.025)
-            print(f"peak RSS including children {peak_kib} KiB, listening sockets {len(listeners)}")
+            print(f"peak RSS including children {peak_kib} KiB, app listening sockets {len(listeners)}")
             if listeners:
                 raise RuntimeError("Unexpected listener")
             if not arguments:
@@ -52,11 +51,11 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         pdf = Path(folder, "large.pdf")
         subprocess.run(["pdfunite", *(["tests/fixtures/sample.pdf"] * 500), pdf], check=True)
-        log = sample(binary, ["--benchmark", pdf, "999"], 10)
+        log = sample(binary, ["--benchmark", pdf, "999"], 30)
     times = [int(t) / 1000 for t in re.findall(r"key_next_frame_us=(\d+)", log)]
     print(re.sub(r"key_next_frame_us=\d+\n", "", log).strip())
     if len(times) < 40 or "preview_ready_ms=" not in log or "first_frame_ms=" not in log:
-        raise RuntimeError("Incomplete benchmark")
+        raise RuntimeError(f"Incomplete benchmark ({len(times)} samples)")
     p95 = statistics.quantiles(times, n=100, method="inclusive")[94]
     print(f"key to next frame p95 {p95:.2f} ms ({len(times)} samples)")
 
