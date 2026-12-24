@@ -41,16 +41,18 @@ impl Desktop {
     }
 
     fn accept(&mut self, session: Session, cx: &mut Context<Self>) {
-        self.stop_preview(cx);
-        self.file = None;
         self.pending = None;
-        self.query.clear();
         self.busy = false;
         self.status = "Local PDF search".into();
         let switched = self
             .session
             .as_ref()
             .is_none_or(|s| s.workspace.id != session.workspace.id);
+        if switched || self.folder != session.workspace.folder {
+            self.stop_preview(cx);
+            self.file = None;
+            self.query.clear();
+        }
         self.folder = session.workspace.folder.clone();
         self.session = Some(session);
         self.close_form();
@@ -68,7 +70,13 @@ impl Desktop {
         let Some(session) = self.session.clone() else {
             return;
         };
-        self.stop_preview(cx);
+        if matches!(change, Change::Assign(..) | Change::Revoke(_)) {
+            self.cancel.stop();
+            self.cancel = Cancel::default();
+            self.sidebar = self.preview.is_some();
+        } else {
+            self.stop_preview(cx);
+        }
         self.busy = true;
         self.status = "Updating workspace…".into();
         let generation = self.cancel.clone();
