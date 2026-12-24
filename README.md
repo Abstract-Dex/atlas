@@ -43,6 +43,12 @@ Grant a folder containing `policy.txt` with a single line such as `Per receipt: 
 
 **Approve CSV creation** authorizes the displayed file in the selected workspace folder. Atlas checks the inputs again and refuses overwrites. A late invoice creates a separate proposed revision. **Save as playbook** stores the built-in workflow version and folder after permission review. Each run requires approval to publish a new sheet.
 
+### Optional remote previews
+
+Use a dedicated OpenSSH key and the workspace alias shown in Settings. Configure its HostName, User, IdentityFile and IdentitiesOnly in the local SSH config, and verify and pin the host key before use. On the Linux host, restrict that key to a dedicated account with a forced command such as `restrict,command="/usr/bin/python3 -I /opt/atlas/remote/host.py /private/pair.json"` in authorized_keys. Use a distinct host-owned manifest per key, outside shared folders.
+
+Each manifest maps a random 32-digit lowercase hex ID to an object containing `path` (absolute), `sha256` (lowercase hex) and optional `export` (true allows copying). Remove the entry to revoke access. The host rechecks each chunk. It needs Poppler for PDFs. Enter the ID and a one-based PDF page or DOCX paragraph in the draft and select **Preview remote**. The excerpt expires after 30 seconds. **Save a local copy** publishes the verified original in the displayed folder. Both operations support originals up to 15 MiB. Local writes require a filesystem supporting unnamed temporary files.
+
 ## Existing service and recovery path
 
 Keep the original installation, volumes and secrets for recovery. Use `cargo build -p atlas --locked` for the service binary. The Compose deployment below also provides the API endpoints used by other applications.

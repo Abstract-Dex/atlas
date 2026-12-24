@@ -9,6 +9,7 @@ mod local;
 mod memory;
 mod quotes;
 mod recall;
+mod remote;
 mod review;
 
 use local::{Change, Installation, PROVIDERS, Session};
@@ -29,6 +30,8 @@ const PAPER: u32 = 0xf5f7f7;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
+    RemotePreview,
+    RemoteCopy,
     Claims,
     ClaimScan,
     ClaimApprove,
@@ -117,6 +120,7 @@ enum FileAction {
 }
 
 struct Desktop {
+    remote: Option<remote::Document>,
     claim: Option<claims::Plan>,
     claim_index: usize,
     claim_open: bool,
@@ -196,6 +200,7 @@ impl Desktop {
         }
         Self {
             memory: memory::View::default(),
+            remote: None,
             claim: None,
             claim_index: 0,
             claim_open: false,
@@ -253,6 +258,7 @@ impl Desktop {
     }
 
     fn stop_preview(&mut self, cx: &mut Context<Self>) {
+        self.remote = None;
         self.text_preview = None;
         self.request = None;
         self.cancel.stop();
@@ -427,6 +433,7 @@ impl Desktop {
         }
         self.selected = None;
         match action {
+            RemotePreview | RemoteCopy => self.remote_action(action == RemoteCopy, cx),
             Claims | ClaimScan | ClaimApprove | ClaimRefuse | ClaimNext | ClaimOpen
             | BookReview | BookSave | BookRun => self.claim_action(action, cx),
             Review | Criteria | Propose | ConfirmDecision | PauseDecision | StopDecision
@@ -731,6 +738,17 @@ impl Render for Desktop {
             body = body.child(bar.child(self.button("Lock", Lock, cx)));
             if self.settings {
                 body = body.child(self.settings_view(cx));
+                if self.form == Form::Chat {
+                    let id = self.session.as_ref().unwrap().workspace.id.clone();
+                    body = body.child(
+                        row()
+                            .flex_wrap()
+                            .child(format!(
+                                "SSH atlas-{id} · enter document ID and position in draft"
+                            ))
+                            .child(self.button("Preview remote", RemotePreview, cx)),
+                    );
+                }
             }
             if self.memory_open && self.form == Form::Chat {
                 body = body.child(self.memory_panel(cx));
@@ -909,6 +927,13 @@ impl Render for Desktop {
                 .h_full()
                 .p_3()
                 .child(navigation.child(self.button("Close", Close, cx)));
+            if let (Some(remote), Some(folder)) = (&self.remote, &self.folder) {
+                let label = format!(
+                    "Save a local copy · {}",
+                    folder.join(remote.name()).display()
+                );
+                side = side.child(self.button(label, RemoteCopy, cx));
+            }
             if let Some(text) = &self.text_preview {
                 side = side.child(
                     div()

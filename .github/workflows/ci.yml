@@ -15,6 +15,7 @@ jobs:
           key: desktop
       - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-x11-dev libfontconfig-dev libwayland-dev libxcb1-dev libx11-xcb-dev poppler-utils
       - run: scripts/check-desktop.sh
+      - run: python3 -B remote/test_host.py
       - run: cargo fmt -p atlas-desktop --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
