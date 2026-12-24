@@ -563,7 +563,7 @@ fn main() {
                         app.message("Stream fixture", String::new());
                         // Exercise the same key handler during streaming. The callback
                         // measures dispatch to next frame, not physical display latency.
-                        cx.spawn_in(window, async move |_, cx| {
+                        cx.spawn_in(window, async move |this, cx| {
                             for key in ["pageup", "pagedown", "tab", "shift-tab"]
                                 .into_iter()
                                 .cycle()
@@ -576,7 +576,7 @@ fn main() {
                                 };
                                 if cx
                                     .update(|window, cx| {
-                                        window.dispatch_event(PlatformInput::KeyDown(event), cx)
+                                        let _ = this.update(cx, |s, cx| s.key(&event, window, cx));
                                     })
                                     .is_err()
                                 {
