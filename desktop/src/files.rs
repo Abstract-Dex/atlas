@@ -108,6 +108,7 @@ pub struct Line {
 }
 
 pub struct Page {
+    pub count: u32,
     pub lines: Vec<Line>,
     pub pixels: image::RgbaImage,
     pub highlighted: Option<usize>,
@@ -202,6 +203,14 @@ pub fn page(source: &Source, number: u32, query: &str, cancel: &Cancel) -> Resul
         cancel,
     )?;
     let info = String::from_utf8_lossy(&info);
+    let count = info
+        .lines()
+        .rev()
+        .find_map(|line| line.strip_prefix("Pages:"))
+        .context("Missing page count")?
+        .trim()
+        .parse::<u32>()?;
+    ensure!(number <= count, "No such page");
     let angle = info
         .lines()
         .rev()
@@ -251,6 +260,7 @@ pub fn page(source: &Source, number: u32, query: &str, cancel: &Cancel) -> Resul
     }
     cancel.check()?;
     Ok(Page {
+        count,
         lines,
         pixels,
         highlighted,
@@ -291,6 +301,7 @@ mod tests {
         let cancel = Cancel::default();
         let file = Source::select(dir.path().into(), &path, &cancel)?;
         let preview = page(&file, 1, "eastern plots", &cancel)?;
+        assert_eq!(preview.count, 2);
         let line = &preview.lines[preview.highlighted.unwrap()];
         assert!(line.text.contains("eastern plots"));
         assert!(preview.pixels.pixels().any(|p| p[0] > 200 && p[2] < 100));

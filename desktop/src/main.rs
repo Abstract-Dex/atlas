@@ -31,6 +31,7 @@ enum Action {
 }
 
 struct Preview {
+    count: u32,
     image: Arc<RenderImage>,
     caption: String,
     aspect: f32,
@@ -214,6 +215,7 @@ impl Desktop {
             }
             let image = Arc::new(RenderImage::new([image::Frame::new(pixels)]));
             Ok(FileAction::Show(Preview {
+                count: page.count,
                 image,
                 caption,
                 aspect,
@@ -506,20 +508,26 @@ impl Render for Desktop {
             .on_key_down(cx.listener(Self::key))
             .child(body);
         if self.sidebar {
-            let mut side = column().w(px(self.width)).h_full().p_3().child(
-                row()
-                    .child(self.button("−", Narrow, cx))
-                    .child(self.button("+", Wide, cx))
-                    .child(self.button("Previous", Previous, cx))
-                    .child(self.button("Next", Next, cx))
-                    .child(self.button("Close", Close, cx)),
-            );
+            let mut navigation = row()
+                .child(self.button("−", Narrow, cx))
+                .child(self.button("+", Wide, cx));
+            if self.preview.is_some() && self.page > 1 {
+                navigation = navigation.child(self.button("Previous", Previous, cx));
+            }
+            if self.preview.as_ref().is_some_and(|p| self.page < p.count) {
+                navigation = navigation.child(self.button("Next", Next, cx));
+            }
+            let mut side = column()
+                .w(px(self.width))
+                .h_full()
+                .p_3()
+                .child(navigation.child(self.button("Close", Close, cx)));
             if let Some(p) = &self.preview {
                 side = side
                     .child(
                         div()
                             .text_sm()
-                            .child(format!("Page {} · {}", self.page, p.caption)),
+                            .child(format!("Page {} of {} · {}", self.page, p.count, p.caption)),
                     )
                     .child(
                         div().id("page").flex_1().overflow_y_scroll().child(
