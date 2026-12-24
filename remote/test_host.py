@@ -17,7 +17,9 @@ class PreviewTest(unittest.TestCase):
                 '<w:document xmlns:w="http://purl.oclc.org/ooxml/wordprocessingml/main">'
                 '<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr>'
                 '<w:r><w:t>Total</w:t><w:tab/><w:t>500</w:t>'
-                '<w:br/><w:t>Paid</w:t><w:cr/></w:r></w:p></w:document>'
+                '<w:br/><w:t>Paid</w:t><w:cr/></w:r>'
+                '<w:del><w:r><w:br/><w:tab/></w:r></w:del>'
+                '<w:moveFrom><w:r><w:t>Old</w:t></w:r></w:moveFrom></w:p></w:document>'
             ))
         self.assertEqual(paragraph(buffer.getvalue(), 1), b"Total\t500\nPaid\n")
 

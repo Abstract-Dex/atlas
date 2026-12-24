@@ -34,7 +34,7 @@ def paragraph(data, number):
         "{http://purl.oclc.org/ooxml/wordprocessingml/main}",
     ))
     def visible(node):
-        if node.tag in (word + "pPr", word + "rPr"):
+        if node.tag in (word + "pPr", word + "rPr", word + "del", word + "moveFrom"):
             return
         yield node
         for child in node:
