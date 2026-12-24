@@ -4,6 +4,21 @@ use crate::{
 };
 use anyhow::{Context as _, Result, ensure};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use std::collections::HashSet;
+
+// Match the legacy harness's comma-separated [n, m] markers. Keep evidence order.
+fn cited(content: &str) -> HashSet<i64> {
+    content
+        .split(']')
+        .filter_map(|part| part.rsplit_once('['))
+        .filter_map(|(_, list)| {
+            list.split(',')
+                .map(|value| value.trim().parse::<i64>().ok())
+                .collect::<Option<Vec<_>>>()
+        })
+        .flatten()
+        .collect()
+}
 
 pub struct Transcript {
     pub text: String,
@@ -41,12 +56,16 @@ impl Transcript {
             .unwrap_or(thread);
         let mut text = format!("{title} · {role} · {} of {count}\n\n{content}\n", index + 1);
         let mut citations = Vec::new();
+        let markers = cited(&content);
         let mut query = db.prepare(
             "SELECT number,filename,sha256,page FROM legacy_anchors WHERE turn=? ORDER BY number",
         )?;
         let mut result = query.query([turn])?;
         while let Some(row) = result.next()? {
             let number: i64 = row.get(0)?;
+            if !markers.contains(&number) {
+                continue;
+            }
             if let (Some(name), Some(version), Some(page)) = (
                 row.get::<_, Option<String>>(1)?,
                 row.get::<_, Option<String>>(2)?,
