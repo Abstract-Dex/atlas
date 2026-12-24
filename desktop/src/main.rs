@@ -1,5 +1,7 @@
 mod account;
+mod ask;
 mod files;
+mod gateway;
 mod local;
 
 use local::{Change, Installation, PROVIDERS, Session};
@@ -20,6 +22,11 @@ const PAPER: u32 = 0xf5f7f7;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
+    Route,
+    Jev,
+    Ask,
+    Send,
+    Dismiss,
     Lock,
     Settings,
     Switch,
@@ -65,6 +72,9 @@ enum FileAction {
 }
 
 struct Desktop {
+    request: Option<gateway::Request>,
+    pin: Option<&'static str>,
+    classify: bool,
     installation: Option<Arc<Installation>>,
     session: Option<Session>,
     form: Form,
@@ -128,6 +138,9 @@ impl Desktop {
             .detach();
         }
         Self {
+            request: None,
+            pin: None,
+            classify: false,
             installation: None,
             session: None,
             busy: !bench,
@@ -171,6 +184,7 @@ impl Desktop {
     }
 
     fn stop_preview(&mut self, cx: &mut Context<Self>) {
+        self.request = None;
         self.cancel.stop();
         self.cancel = Cancel::default();
         if let Some(p) = self.preview.take() {
@@ -328,6 +342,22 @@ impl Desktop {
         }
         self.selected = None;
         match action {
+            Route => {
+                self.request = None;
+                self.pin = match self.pin {
+                    None => Some(PROVIDERS[0]),
+                    Some("OpenAI") => Some(PROVIDERS[1]),
+                    Some("Anthropic") => Some(PROVIDERS[2]),
+                    _ => None,
+                };
+            }
+            Jev => {
+                self.request = None;
+                self.classify = !self.classify;
+            }
+            Ask => self.prepare_question(),
+            Send => self.ask(cx),
+            Dismiss => self.request = None,
             Lock => self.lock(cx),
             Settings => {
                 self.settings = !self.settings;
@@ -439,7 +469,9 @@ impl Desktop {
             }
             "escape" => {
                 self.selected = None;
-                if self.form != Form::Chat {
+                if self.request.is_some() {
+                    self.request = None;
+                } else if self.form != Form::Chat {
                     self.close_form();
                 } else if self.pending.is_some() {
                     self.pending = None;
@@ -568,6 +600,53 @@ impl Render for Desktop {
             body = body.child(bar.child(self.button("Lock", Lock, cx)));
             if self.settings {
                 body = body.child(self.settings_view(cx));
+            }
+            if self.form == Form::Chat && self.file.is_some() {
+                let mut routing = row().flex_wrap().child(self.button(
+                    self.pin.unwrap_or("Auto · Balanced"),
+                    Route,
+                    cx,
+                ));
+                if self.pin.is_none() {
+                    routing = routing.child(self.button(
+                        if self.classify { "Jev on" } else { "Jev off" },
+                        Jev,
+                        cx,
+                    ));
+                }
+                body = body.child(routing.child(self.button("Ask about page", Ask, cx)));
+            }
+            if let Some(request) = &self.request {
+                let info = format!(
+                    "{} · Send “{}” and page {} of {} to one of {}? {}",
+                    request.workspace.name,
+                    request.question,
+                    request.page,
+                    request.file.relative.display(),
+                    request.approved_pool().join(", "),
+                    if request.classify {
+                        "OpenRouter Jev also receives up to 2,000 question characters."
+                    } else {
+                        ""
+                    }
+                );
+                body = body.child(
+                    column()
+                        .p_2()
+                        .bg(rgb(0xfdf3d8))
+                        .child(
+                            div()
+                                .id("disclosure")
+                                .max_h(px(108.))
+                                .overflow_y_scroll()
+                                .child(info),
+                        )
+                        .child(
+                            row()
+                                .child(self.button("Send once", Send, cx))
+                                .child(self.button("Cancel", Dismiss, cx)),
+                        ),
+                );
             }
         }
         body = body.child(

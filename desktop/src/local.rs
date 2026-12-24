@@ -68,7 +68,7 @@ impl Installation {
         Self::at(base.join("atlas-desktop"))
     }
 
-    fn at(root: PathBuf) -> Result<(Arc<Self>, bool)> {
+    pub(crate) fn at(root: PathBuf) -> Result<(Arc<Self>, bool)> {
         private_directory(&root)?;
         let lock = File::options()
             .read(true)

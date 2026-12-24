@@ -8,6 +8,10 @@ The default build opens a native GPUI window. Create a local account and open Pe
 
 Select a folder, approve read access and choose a PDF inside it. Search a page for a phrase to see the highlighted line beside the conversation. Tab and Shift+Tab move between actions, Enter selects, Page Up and Page Down scroll history, and Escape closes the menu or sidebar.
 
+For questions, add an OpenAI, Anthropic or OpenRouter key in Settings. Atlas validates it with that provider before saving. Enter your question, choose **Ask about page**, review the disclosure and choose **Send once**. The provider receives the question and numbered text from the selected page. Auto chooses among the workspace’s assigned starter models. Click the routing control to pin one. Optional Jev routing sends up to 2,000 characters of the question to OpenRouter for classification.
+
+The prototype reserves estimated spend against USD 1 per question and USD 10 per workspace per UTC month. Direct calls use fixed token rates and OpenRouter uses reported cost. An uncertain charge holds its reservation. The desktop currently supports one saved key per provider across workspaces.
+
 On Ubuntu with Rust stable, a Vulkan driver and a desktop session with an XDG file chooser, run
 
 ```sh
