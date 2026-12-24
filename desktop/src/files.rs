@@ -192,6 +192,16 @@ fn layout(bytes: &[u8], rotated: bool) -> Result<Vec<Line>> {
 }
 
 pub fn page(source: &Source, number: u32, query: &str, cancel: &Cancel) -> Result<Page> {
+    page_at(source, number, query, None, cancel)
+}
+
+pub fn page_at(
+    source: &Source,
+    number: u32,
+    query: &str,
+    cited: Option<usize>,
+    cancel: &Cancel,
+) -> Result<Page> {
     ensure!(number > 0, "Pages start at 1");
     let snapshot = tempfile::NamedTempFile::new()?;
     source.checked(snapshot.as_file(), cancel)?;
@@ -244,9 +254,15 @@ pub fn page(source: &Source, number: u32, query: &str, cancel: &Cancel) -> Resul
     let mut pixels =
         image::load_from_memory_with_format(&png, image::ImageFormat::Png)?.into_rgba8();
     let needle = query.trim().to_lowercase();
-    let highlighted = lines
-        .iter()
-        .position(|l| !needle.is_empty() && l.text.to_lowercase().contains(&needle));
+    ensure!(
+        cited.is_none_or(|index| index < lines.len()),
+        "Cited line unavailable"
+    );
+    let highlighted = cited.or_else(|| {
+        lines
+            .iter()
+            .position(|l| !needle.is_empty() && l.text.to_lowercase().contains(&needle))
+    });
     if let Some(index) = highlighted {
         let [x, y, right, bottom] = lines[index].bounds;
         let w = pixels.width() as f32;
@@ -302,6 +318,10 @@ mod tests {
         let file = Source::select(dir.path().into(), &path, &cancel)?;
         let preview = page(&file, 1, "eastern plots", &cancel)?;
         assert_eq!(preview.count, 2);
+        assert_eq!(
+            page_at(&file, 1, "e", Some(1), &cancel)?.highlighted,
+            Some(1)
+        );
         let line = &preview.lines[preview.highlighted.unwrap()];
         assert!(line.text.contains("eastern plots"));
         assert!(preview.pixels.pixels().any(|p| p[0] > 200 && p[2] < 100));

@@ -2,6 +2,7 @@ use super::*;
 
 impl Desktop {
     pub(super) fn edit(&mut self, form: Form) {
+        self.request = None;
         if self.form == Form::Chat {
             self.saved_draft = std::mem::take(&mut self.draft);
         }
@@ -57,6 +58,8 @@ impl Desktop {
         self.session = Some(session);
         self.close_form();
         if switched {
+            self.pin = None;
+            self.classify = false;
             self.draft.zeroize();
             self.settings = false;
             self.history.clear();
@@ -67,10 +70,18 @@ impl Desktop {
     }
 
     pub(super) fn change(&mut self, change: Change, cx: &mut Context<Self>) {
+        self.request = None;
         let Some(session) = self.session.clone() else {
             return;
         };
-        if matches!(change, Change::Assign(..) | Change::Revoke(_)) {
+        let retired = match &change {
+            Change::Replace(_, old, _) => Some(old.clone()),
+            _ => None,
+        };
+        if matches!(
+            change,
+            Change::Assign(..) | Change::Replace(..) | Change::Revoke(_)
+        ) {
             self.cancel.stop();
             self.cancel = Cancel::default();
             self.sidebar = self.preview.is_some();
@@ -88,7 +99,12 @@ impl Desktop {
                     return;
                 }
                 match result {
-                    Ok(session) => s.accept(session, cx),
+                    Ok(session) => {
+                        if let Some(old) = retired {
+                            cx.delete_credentials(&old).detach();
+                        }
+                        s.accept(session, cx)
+                    }
                     Err(error) => {
                         if s.session
                             .as_ref()
@@ -136,12 +152,44 @@ impl Desktop {
                     self.status = "Enter a key".into();
                     return;
                 }
+                let existing = self.session.as_ref().and_then(|s| {
+                    s.workspace
+                        .credentials
+                        .iter()
+                        .find(|(p, _)| p == provider)
+                        .map(|(_, key)| key.clone())
+                });
                 let reference = format!("atlas://credentials/{}", uuid::Uuid::new_v4());
-                let save = cx.write_credentials(&reference, provider, input.trim().as_bytes());
+                let validation = cx.background_spawn(async move {
+                    gateway::validate(provider, input.trim())?;
+                    anyhow::Ok(input)
+                });
                 let generation = self.cancel.clone();
                 self.busy = true;
-                self.status = "Saving in the system keychain…".into();
+                self.status = "Validating key with provider…".into();
                 cx.spawn(async move |this, cx| {
+                    let input = match validation.await {
+                        Ok(input) => input,
+                        Err(error) => {
+                            let _ = this.update(cx, |s, cx| {
+                                if generation.check().is_ok() {
+                                    s.busy = false;
+                                    s.status = error.to_string();
+                                    cx.notify();
+                                }
+                            });
+                            return;
+                        }
+                    };
+                    if generation.check().is_err() {
+                        return;
+                    }
+                    let Ok(save) = cx.update(|cx| {
+                        cx.write_credentials(&reference, provider, input.trim().as_bytes())
+                    }) else {
+                        return;
+                    };
+                    drop(input);
                     let result = save.await;
                     let _ = this.update(cx, |s, cx| {
                         if generation.check().is_err() {
@@ -151,7 +199,11 @@ impl Desktop {
                             return;
                         }
                         if result.is_ok() {
-                            s.change(Change::Assign(provider, reference), cx);
+                            let change = match existing {
+                                Some(old) => Change::Replace(provider, old, reference),
+                                None => Change::Assign(provider, reference),
+                            };
+                            s.change(change, cx);
                         } else {
                             s.busy = false;
                             s.status =
@@ -252,6 +304,18 @@ impl Desktop {
                 "Add"
             };
             keys = keys.child(self.button(format!("{verb} {provider} key"), action, cx));
+            if verb == "Revoke" {
+                let replace = match action {
+                    Action::OpenAI => Action::ReplaceOpenAI,
+                    Action::Anthropic => Action::ReplaceAnthropic,
+                    _ => Action::ReplaceOpenRouter,
+                };
+                keys = keys.child(self.button(
+                    format!("Replace {provider} in all assigned workspaces"),
+                    replace,
+                    cx,
+                ));
+            }
         }
         panel.child(keys)
     }
