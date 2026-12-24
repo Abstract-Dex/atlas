@@ -524,6 +524,9 @@ impl Render for Desktop {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use crate::Action::*;
         self.controls.clear();
+        if !self.benchmark && self.session.is_none() {
+            return self.account_view(cx);
+        }
         let view = cx.entity();
         let chat = list(self.list.clone(), move |i, _, cx| {
             let (speaker, text) = &view.read(cx).history[i];
@@ -553,9 +556,6 @@ impl Render for Desktop {
                 toolbar.child(self.button(format!("{}  ▾", file.relative.display()), Menu, cx));
         }
         let mut body = column().flex_1().h_full().p_5().bg(white());
-        if !self.benchmark && self.session.is_none() {
-            return self.account_view(cx);
-        }
         if let Some(s) = &self.session {
             let name = s.workspace.name.clone();
             let multiple = s.spaces.len() > 1;
