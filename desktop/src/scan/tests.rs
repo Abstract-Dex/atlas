@@ -69,6 +69,11 @@ fn resume_after_unlock_and_clear_when_permission_changes() -> Result<()> {
     let back = second.change(Change::Switch(session.workspace.id.clone()))?;
     let mut resume = open(back.workspace.clone(), None)?;
     assert_eq!(finish(&mut resume)?.options.len(), 40);
+    let back = back.change(Change::Folder(Some(root.clone())))?;
+    assert_eq!(
+        open(back.workspace.clone(), None)?.report()?.options.len(),
+        40
+    );
     let revoked = back.change(Change::Folder(None))?;
     assert!(resume.report().is_err());
     let renewed = revoked.change(Change::Folder(Some(root)))?;

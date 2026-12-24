@@ -161,7 +161,9 @@ impl Scan {
         db.execute_batch("CREATE TABLE IF NOT EXISTS folder_search(id TEXT PRIMARY KEY,query TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS candidates(path TEXT PRIMARY KEY,state TEXT DEFAULT 'pending',reason TEXT,version BLOB,position INTEGER);
           CREATE INDEX IF NOT EXISTS candidate_state ON candidates(state);
-          CREATE TRIGGER IF NOT EXISTS clear_search AFTER UPDATE OF folder ON policy BEGIN
+          DROP TRIGGER IF EXISTS clear_search;
+          CREATE TRIGGER IF NOT EXISTS clear_changed_search AFTER UPDATE OF folder ON policy
+          WHEN old.folder IS NOT new.folder BEGIN
               DELETE FROM folder_search;
               DELETE FROM candidates;
           END;")?;
