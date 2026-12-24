@@ -142,6 +142,8 @@ fn paragraphs(data: &[u8], cancel: &Cancel) -> Result<Vec<String>> {
                     let value = match element {
                         "t" => node.text().unwrap_or(""),
                         "tab" => "\t",
+                        "noBreakHyphen" => "\u{2011}",
+                        "softHyphen" => "\u{00ad}",
                         "br" | "cr" => "\n",
                         _ => "",
                     };
@@ -190,12 +192,12 @@ mod tests {
             <w:pPr><w:tabs><w:tab/></w:tabs></w:pPr>
             <w:moveFrom><w:r><w:t>Moved</w:t></w:r></w:moveFrom>
             <w:r><w:rPr><w:vanish/></w:rPr><w:t>Hidden</w:t></w:r>
-            <w:r><w:rPr><w:vanish w:val="false"/></w:rPr><w:t>Client</w:t><w:tab/><w:t>A</w:t><w:br/><w:t>₹800</w:t></w:r>
+            <w:r><w:rPr><w:vanish w:val="false"/></w:rPr><w:t>Client</w:t><w:tab/><w:t>A</w:t><w:noBreakHyphen/><w:t>B</w:t><w:br/><w:t>₹800</w:t></w:r>
             </w:p></w:tc></w:tr></w:tbl>"#;
         for namespace in [WORD, STRICT] {
             assert_eq!(
                 paragraphs(&sample(namespace, xml)?, &cancel)?,
-                ["", "Client\tA\n₹800"]
+                ["", "Client\tA\u{2011}B\n₹800"]
             );
         }
         assert!(paragraphs(&sample("unrelated", xml)?, &cancel).is_err());
