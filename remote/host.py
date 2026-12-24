@@ -33,12 +33,20 @@ def paragraph(data, number):
         "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}",
         "{http://purl.oclc.org/ooxml/wordprocessingml/main}",
     ))
-    for index, node in enumerate(doc.iter(word + "p"), 1):
+    def visible(node):
+        if node.tag in (word + "pPr", word + "rPr"):
+            return
+        yield node
+        for child in node:
+            yield from visible(child)
+
+    paragraphs = (node for node in visible(doc) if node.tag == word + "p")
+    for index, node in enumerate(paragraphs, 1):
         if index == number:
             breaks = {word + "tab": "\t", word + "br": "\n", word + "cr": "\n"}
             return "".join(
                 (part.text or "") if part.tag == word + "t" else breaks.get(part.tag, "")
-                for part in node.iter()
+                for part in visible(node)
             ).encode()
     raise ValueError("Unknown paragraph")
 
