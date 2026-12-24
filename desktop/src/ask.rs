@@ -11,12 +11,16 @@ impl Desktop {
             self.status = "Enter a question of up to 8,192 bytes".into();
             return;
         }
+        let (context, sources) = self.memory.recall(&self.draft);
         let request = Request {
             task: uuid::Uuid::new_v4().to_string(),
             workspace: session.workspace.clone(),
             file: file.clone(),
             page: self.page,
             question: self.draft.clone(),
+            context,
+            sources,
+            revision: self.memory.revision,
             pin: self.pin,
             classify: self.classify
                 && self.pin.is_none()
@@ -82,6 +86,7 @@ impl Desktop {
                         s.message(&reply.trace, reply.text);
                         s.query.clear();
                         s.load_at(false, reply.highlight, cx);
+                        s.refresh_memory(memory::Edit::Load, cx);
                     }
                     Err(error) => s.status = error.to_string(),
                 }

@@ -21,6 +21,8 @@ impl Desktop {
     }
 
     pub(super) fn lock(&mut self, cx: &mut Context<Self>) {
+        self.memory = memory::View::default();
+        self.memory_open = false;
         if let Some(s) = self.session.take() {
             s.lock();
         }
@@ -49,7 +51,8 @@ impl Desktop {
             .session
             .as_ref()
             .is_none_or(|s| s.workspace.id != session.workspace.id);
-        if switched || self.folder != session.workspace.folder {
+        let folder_changed = self.folder != session.workspace.folder;
+        if switched || folder_changed {
             self.stop_preview(cx);
             self.file = None;
             self.query.clear();
@@ -64,7 +67,11 @@ impl Desktop {
             self.settings = false;
             self.history.clear();
             self.list = ListState::new(0, ListAlignment::Bottom, px(160.));
-            self.message("Atlas","Select a PDF in an approved folder to search it. Manage folder access and provider keys in Settings.".into());
+            self.memory = memory::View::default();
+            self.memory_open = false;
+        }
+        if switched || folder_changed {
+            self.refresh_memory(memory::Edit::Load, cx);
         }
         cx.notify();
     }

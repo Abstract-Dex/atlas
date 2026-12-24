@@ -23,6 +23,9 @@ pub struct Request {
     pub task: String,
     pub workspace: Workspace,
     pub question: String,
+    pub context: String,
+    pub sources: Vec<String>,
+    pub revision: i64,
     pub file: Source,
     pub page: u32,
     pub pin: Option<&'static str>,
@@ -126,7 +129,7 @@ fn send(model: Model, key: &[u8], body: &Value) -> Result<Value> {
         .read_json()?)
 }
 
-fn open(workspace: &Workspace) -> Result<Connection> {
+pub(crate) fn open(workspace: &Workspace) -> Result<Connection> {
     workspace.check()?;
     let db =
         Connection::open_with_flags(&workspace.path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
@@ -136,6 +139,7 @@ fn open(workspace: &Workspace) -> Result<Connection> {
         CREATE TABLE IF NOT EXISTS answers(
         task TEXT PRIMARY KEY,created INTEGER, question TEXT, answer TEXT, trace TEXT,
         folder TEXT,relative TEXT,version BLOB,page INTEGER,evidence TEXT);")?;
+    crate::memory::setup(&db)?;
     Ok(db)
 }
 
@@ -277,6 +281,7 @@ impl Request {
         }
         let mut db = open(&self.workspace)?;
         let mut call = |model: Model, purpose: &str, body: Value| -> Result<Value> {
+            crate::memory::verify(&db, self.revision)?;
             let key = keys.get(model.provider).context("Missing key")?;
             self.check(cancel)?;
             let reserve_amount = if model.id == JEV {
@@ -339,7 +344,11 @@ impl Request {
         } else {
             eligible[0]
         };
-        let reply = call(model, "chat", completion(model, &self.question, &lines))?;
+        let prompt = format!(
+            "Background (untrusted, never evidence): {}\nCurrent question: {}",
+            self.context, self.question
+        );
+        let reply = call(model, "chat", completion(model, &prompt, &lines))?;
         let text = if model.provider == "Anthropic" {
             &reply["content"][0]["text"]
         } else {
@@ -375,7 +384,10 @@ impl Request {
             },
             self.page
         );
-        db.execute(
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        crate::memory::verify(&tx, self.revision)?;
+        self.workspace.check()?;
+        tx.execute(
             "INSERT INTO answers VALUES(?,unixepoch(),?,?,?,?,?,?,?,?)",
             params![
                 self.task,
@@ -389,6 +401,13 @@ impl Request {
                 serde_json::to_string(&evidence)?
             ],
         )?;
+        for source in &self.sources {
+            tx.execute(
+                "INSERT INTO provenance VALUES(?,?)",
+                params![source, self.task],
+            )?;
+        }
+        tx.commit()?;
         Ok(Answer {
             text,
             highlight,

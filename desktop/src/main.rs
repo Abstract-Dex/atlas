@@ -3,6 +3,8 @@ mod ask;
 mod files;
 mod gateway;
 mod local;
+mod memory;
+mod recall;
 
 use local::{Change, Installation, PROVIDERS, Session};
 use zeroize::{Zeroize, Zeroizing};
@@ -22,6 +24,18 @@ const PAPER: u32 = 0xf5f7f7;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
+    Memory,
+    NewChat,
+    PrivateChat,
+    PauseMemory,
+    Note,
+    EditNote,
+    NextItem,
+    SourceTurn,
+    PinNote,
+    Forget,
+    Clear,
+    DeleteTurn,
     Route,
     Jev,
     Ask,
@@ -75,6 +89,9 @@ enum FileAction {
 }
 
 struct Desktop {
+    memory: memory::View,
+    memory_open: bool,
+    memory_index: usize,
     request: Option<gateway::Request>,
     pin: Option<&'static str>,
     classify: bool,
@@ -141,6 +158,9 @@ impl Desktop {
             .detach();
         }
         Self {
+            memory: memory::View::default(),
+            memory_open: false,
+            memory_index: 0,
             request: None,
             pin: None,
             classify: false,
@@ -348,6 +368,8 @@ impl Desktop {
         }
         self.selected = None;
         match action {
+            Memory | NewChat | PrivateChat | PauseMemory | Note | EditNote | NextItem
+            | SourceTurn | PinNote | Forget | Clear | DeleteTurn => self.memory_action(action, cx),
             Route => {
                 self.request = None;
                 self.pin = match self.pin {
@@ -602,13 +624,28 @@ impl Render for Desktop {
             let multiple = s.spaces.len() > 1;
             let mut bar = row()
                 .child(div().text_lg().child(name))
-                .child(self.button("Settings", Settings, cx));
+                .flex_wrap()
+                .child(self.button("Settings", Settings, cx))
+                .child(self.button(
+                    if self.memory.private {
+                        "Private"
+                    } else if self.memory.paused {
+                        "Memory paused"
+                    } else {
+                        "Memory"
+                    },
+                    Memory,
+                    cx,
+                ));
             if multiple {
                 bar = bar.child(self.button("Switch workspace", Switch, cx));
             }
             body = body.child(bar.child(self.button("Lock", Lock, cx)));
             if self.settings {
                 body = body.child(self.settings_view(cx));
+            }
+            if self.memory_open && self.form == Form::Chat {
+                body = body.child(self.memory_panel(cx));
             }
             if self.form == Form::Chat && self.file.is_some() {
                 let mut routing = row().flex_wrap().child(self.button(
@@ -626,7 +663,7 @@ impl Render for Desktop {
                 body = body.child(routing.child(self.button("Ask about page", Ask, cx)));
             }
             if let Some(request) = &self.request {
-                let info = format!(
+                let mut info = format!(
                     "{} · Send “{}” and page {} of {} to one of {}? {}",
                     request.workspace.name,
                     request.question,
@@ -639,6 +676,10 @@ impl Render for Desktop {
                         ""
                     }
                 );
+                if !request.context.is_empty() {
+                    info.push_str("\nIncluded context:\n");
+                    info.push_str(&request.context);
+                }
                 body = body.child(
                     column()
                         .p_2()
