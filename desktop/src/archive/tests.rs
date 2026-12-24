@@ -27,7 +27,10 @@ fn search_reopens_only_the_selected_version_and_line() -> Result<()> {
     let db = gateway::open(ws)?;
     db.execute("INSERT INTO answers VALUES('one',1,'Terms?', 'Offer [1] [2]', 'route', ?, 'terms.pdf', ?, 1, ?)",
         params![root.to_str(),source.version,r#"[{"line":1},{"line":2}]"#])?;
-    db.execute("INSERT INTO answers(task,created,question,answer,trace) VALUES('two',2,'Offer?','Later Échéance ΚΟΣΜΟΣ','route')",[])?;
+    db.execute("INSERT INTO answers(task,created,question,answer,trace) VALUES('two',2,'Offer?','Later Échéance ΚΟΣΜΟΣ Grüße','route')",[])?;
+    assert!(Transcript::find(ws, "se", 0).is_err());
+    assert!(Transcript::find(ws, ".*", 0).is_err());
+    assert!(Transcript::find(ws, "grüße", 0)?.text.contains("Later"));
     for phrase in ["ΚΟΣ", "κοσ", "κος"] {
         assert!(Transcript::find(ws, phrase, 0)?.text.contains("Later"));
     }
