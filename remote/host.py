@@ -27,7 +27,8 @@ def paragraph(data, number):
         xml = archive.read(info)
     require(b"<!DOCTYPE" not in xml and b"\0" not in xml)
     doc = ET.fromstring(xml)
-    word = doc.tag.removesuffix("document")
+    require(doc.tag.endswith("}document"))
+    word = doc.tag[:-len("document")]
     require(word in (
         "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}",
         "{http://purl.oclc.org/ooxml/wordprocessingml/main}",
