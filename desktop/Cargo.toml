@@ -1,0 +1,15 @@
+[package]
+name = "atlas-desktop"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+anyhow = "1"
+gpui = { version = "=0.2.2", default-features = false, features = ["x11", "wayland"] }
+sha2 = "0.10"
+roxmltree = "0.20"
+image = { version = "0.25", default-features = false, features = ["png"] }
+tempfile = "3"
+rustix = { version = "1", features = ["fs"] }

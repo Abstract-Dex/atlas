@@ -1,0 +1,279 @@
+//! One immutable input per operation. Neither Poppler nor the renderer opens a
+//! model-supplied path. Only the selected page crosses the helper boundary.
+use anyhow::{Context, Result, bail, ensure};
+use rustix::fs::{Mode, OFlags, ResolveFlags, openat2};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::File,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Default)]
+pub struct Cancel(Arc<AtomicBool>);
+
+impl Cancel {
+    pub fn stop(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+    pub fn check(&self) -> Result<()> {
+        ensure!(!self.0.load(Ordering::Acquire), "Cancelled");
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Source {
+    pub root: PathBuf,
+    pub relative: PathBuf,
+    pub version: [u8; 32],
+}
+
+fn open(root: &Path, name: &Path) -> Result<File> {
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK;
+    ensure!(
+        root.is_absolute() && name.is_relative(),
+        "Select a file under the authorized folder"
+    );
+    let dir = openat2(
+        rustix::fs::CWD,
+        root,
+        flags | OFlags::DIRECTORY,
+        Mode::empty(),
+        ResolveFlags::NO_SYMLINKS,
+    )?;
+    let file = File::from(openat2(
+        dir,
+        name,
+        flags,
+        Mode::empty(),
+        ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
+    )?);
+    ensure!(file.metadata()?.is_file(), "Select an ordinary file");
+    Ok(file)
+}
+
+fn copy(root: &Path, name: &Path, mut out: impl Write, cancel: &Cancel) -> Result<[u8; 32]> {
+    let mut input = open(root, name)?;
+    let mut digest = Sha256::new();
+    let mut buf = [0; 65536];
+    let mut size = 0;
+    loop {
+        cancel.check()?;
+        let n = input.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        size += n;
+        ensure!(size <= 256 * 1024 * 1024, "File exceeds 256 MiB");
+        digest.update(&buf[..n]);
+        out.write_all(&buf[..n])?;
+    }
+    Ok(digest.finalize().into())
+}
+
+impl Source {
+    pub fn select(root: PathBuf, path: &Path, cancel: &Cancel) -> Result<Self> {
+        let relative = path
+            .strip_prefix(&root)
+            .context("Choose a file inside the approved folder")?
+            .to_owned();
+        let version = copy(&root, &relative, std::io::sink(), cancel)?;
+        Ok(Self {
+            root,
+            relative,
+            version,
+        })
+    }
+
+    pub fn checked(&self, out: impl Write, cancel: &Cancel) -> Result<PathBuf> {
+        let hash = copy(&self.root, &self.relative, out, cancel)?;
+        ensure!(
+            hash == self.version,
+            "File changed. Select it again to revalidate."
+        );
+        Ok(self.root.join(&self.relative))
+    }
+}
+
+pub struct Line {
+    pub text: String,
+    pub bounds: [f32; 4],
+}
+
+pub struct Page {
+    pub lines: Vec<Line>,
+    pub pixels: image::RgbaImage,
+    pub highlighted: Option<usize>,
+}
+
+// Poll the short-lived process so a closed sidebar can stop even a slow parse.
+// Redirect output to an anonymous file to avoid pipe backpressure.
+fn helper(cmd: &mut Command, cancel: &Cancel) -> Result<Vec<u8>> {
+    use std::io::Seek;
+    cancel.check()?;
+    let mut output = tempfile::tempfile()?;
+    let start = Instant::now();
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(output.try_clone()?)
+        .stderr(Stdio::null())
+        .spawn()
+        .context("Install poppler-utils for PDF support")?;
+    loop {
+        if cancel.check().is_err()
+            || start.elapsed() > Duration::from_secs(20)
+            || output.metadata()?.len() > 16 * 1024 * 1024
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+            bail!("PDF operation cancelled or limit reached");
+        }
+        if let Some(status) = child.try_wait()? {
+            ensure!(status.success(), "Cannot read this PDF or page");
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    output.rewind()?;
+    let mut data = Vec::new();
+    output.take(16 * 1024 * 1024 + 1).read_to_end(&mut data)?;
+    ensure!(data.len() <= 16 * 1024 * 1024, "PDF page too complex");
+    Ok(data)
+}
+
+fn layout(bytes: &[u8]) -> Result<Vec<Line>> {
+    let xml = std::str::from_utf8(bytes)?;
+    let tree =
+        roxmltree::Document::parse(&xml[xml.find("<html").context("Missing PDF layout")?..])?;
+    let page = tree
+        .descendants()
+        .find(|n| n.tag_name().name() == "page")
+        .context("No such page")?;
+    let value = |n: roxmltree::Node, key: &str| -> Result<f32> {
+        let v = n
+            .attribute(key)
+            .context("Missing coordinate")?
+            .parse::<f32>()?;
+        ensure!(v.is_finite(), "Invalid coordinate");
+        Ok(v)
+    };
+    let w = value(page, "width")?;
+    let h = value(page, "height")?;
+    ensure!(w > 0. && h > 0., "Invalid page dimensions");
+    page.descendants()
+        .filter(|n| n.tag_name().name() == "line")
+        .map(|line| {
+            let text = line
+                .children()
+                .filter(|n| n.tag_name().name() == "word")
+                .filter_map(|n| n.text())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let bounds = [
+                value(line, "xMin")? / w,
+                value(line, "yMin")? / h,
+                value(line, "xMax")? / w,
+                value(line, "yMax")? / h,
+            ]
+            .map(|v| v.clamp(0., 1.));
+            Ok(Line { text, bounds })
+        })
+        .collect()
+}
+
+pub fn page(source: &Source, number: u32, query: &str, cancel: &Cancel) -> Result<Page> {
+    ensure!(number > 0, "Pages start at 1");
+    let snapshot = tempfile::NamedTempFile::new()?;
+    source.checked(snapshot.as_file(), cancel)?;
+    let n = number.to_string();
+    let text = helper(
+        Command::new("pdftotext")
+            .args(["-bbox-layout", "-f", &n, "-l", &n])
+            .arg(snapshot.path())
+            .arg("-"),
+        cancel,
+    )?;
+    let lines = layout(&text)?;
+    let png = helper(
+        Command::new("pdftocairo")
+            .args([
+                "-png",
+                "-singlefile",
+                "-scale-to",
+                "1200",
+                "-f",
+                &n,
+                "-l",
+                &n,
+            ])
+            .arg(snapshot.path())
+            .arg("-"),
+        cancel,
+    )?;
+    let mut pixels =
+        image::load_from_memory_with_format(&png, image::ImageFormat::Png)?.into_rgba8();
+    let needle = query.trim().to_lowercase();
+    let highlighted = lines
+        .iter()
+        .position(|l| !needle.is_empty() && l.text.to_lowercase().contains(&needle));
+    if let Some(index) = highlighted {
+        let [x, y, right, bottom] = lines[index].bounds;
+        let w = pixels.width() as f32;
+        let h = pixels.height() as f32;
+        for row in (y * h) as u32..(bottom * h) as u32 {
+            for col in (x * w) as u32..(right * w) as u32 {
+                let p = pixels.get_pixel_mut(col, row);
+                p[2] /= 3;
+            }
+        }
+    }
+    cancel.check()?;
+    Ok(Page {
+        lines,
+        pixels,
+        highlighted,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reject_escape_replacement_and_cancellation() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("original");
+        std::fs::write(&path, b"a")?;
+        let cancel = Cancel::default();
+        let file = Source::select(dir.path().into(), &path, &cancel)?;
+        std::fs::write(&path, b"b")?;
+        assert!(file.checked(std::io::sink(), &cancel).is_err());
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&path, &link)?;
+        assert!(Source::select(dir.path().into(), &link, &cancel).is_err());
+        assert!(open(dir.path(), Path::new("../original")).is_err());
+        cancel.stop();
+        assert!(Source::select(dir.path().into(), &path, &cancel).is_err());
+        Ok(())
+    }
+    #[test]
+    fn sample_pdf_has_highlight_at_actual_text() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("sample.pdf");
+        std::fs::write(&path, include_bytes!("../../tests/fixtures/sample.pdf"))?;
+        let cancel = Cancel::default();
+        let file = Source::select(dir.path().into(), &path, &cancel)?;
+        let preview = page(&file, 1, "eastern plots", &cancel)?;
+        let line = &preview.lines[preview.highlighted.unwrap()];
+        assert!(line.text.contains("eastern plots"));
+        assert!(preview.pixels.pixels().any(|p| p[0] > 200 && p[2] < 100));
+        assert!(page(&file, 3, "", &cancel).is_err());
+        Ok(())
+    }
+}

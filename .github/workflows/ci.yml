@@ -3,6 +3,23 @@ name: CI
 on: [push, pull_request]
 
 jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: desktop
+      - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-x11-dev libfontconfig-dev libwayland-dev libxcb1-dev libx11-xcb-dev poppler-utils
+      - run: scripts/check-desktop.sh
+      - run: cargo fmt -p atlas-desktop --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --locked
+
   test:
     runs-on: ubuntu-latest
     steps:
@@ -18,10 +35,10 @@ jobs:
             | grep -v '^src/gateway/' \
             | grep -vE '^src/web/api\.rs:[0-9]+:(//!|.*\.route\("/v1/chat/completions")'
 
-      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo clippy -p atlas --locked --all-targets -- -D warnings
       - run: scripts/fetch-models.sh
       # No ATLAS_* variables here, so the integration tests start their own containers.
-      - run: cargo test --locked
+      - run: cargo test -p atlas --locked
 
   # The image is built natively on each architecture, with every model baked in.
   compose:

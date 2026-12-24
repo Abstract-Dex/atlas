@@ -2,7 +2,7 @@
 
 How to build, run and test Atlas from source. To install it with Docker, see the [README](../README.md).
 
-Every service location can be overridden with an `ATLAS_*` variable, so `cargo run -- serve` and the tests can use services that are already running:
+The default Cargo target is the desktop. For the legacy service use `cargo build -p atlas` and `cargo test -p atlas`. Every service location can be overridden with an `ATLAS_*` variable, so `cargo run -p atlas -- serve` and the tests can use services that are already running:
 
 | Variable | Default |
 | --- | --- |
@@ -20,7 +20,7 @@ Every service location can be overridden with an `ATLAS_*` variable, so `cargo r
 | `ATLAS_PREFIX` | `atlas`: the prefix of every collection and index |
 | `ATLAS_BIND` | `0.0.0.0:8080` |
 
-Run `scripts/fetch-models.sh` once from the repository root; it downloads the local models (about 830 MB) into `.models/`. `cargo test` runs the integration tests. If a `.env.dev` file sets the variables above, they use those services, creating only `atlas_*` collections and indexes. Otherwise they start their own containers with testcontainers.
+For legacy tests, run `scripts/fetch-models.sh` once from the repository root to download the local models (about 830 MB) into `.models/`. `cargo test -p atlas` runs the integration tests. If a `.env.dev` file sets the variables above, they use those services, creating only `atlas_*` collections and indexes. Otherwise they start their own containers with testcontainers.
 
 SQL is checked at compile time against `.sqlx/`. After changing a query or migration, run `cargo sqlx prepare -- --all-targets` against a migrated database.
 
