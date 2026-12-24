@@ -9,6 +9,11 @@ impl Desktop {
         self.decision = decision::Card::default();
         self.review_open = false;
     }
+    pub(super) fn pdf_selected(&self) -> bool {
+        self.file
+            .as_ref()
+            .is_some_and(|f| f.relative.extension().is_none_or(|ext| ext != "txt"))
+    }
     pub(super) fn decision_job(&mut self, command: Command, cx: &mut Context<Self>) {
         let Some(session) = self.session.clone() else {
             return;
@@ -21,7 +26,8 @@ impl Desktop {
         let generation = cancel.clone();
         self.request = None;
         self.review_running = true;
-        let clear = matches!(command, Command::Confirm | Command::Stop);
+        let clear = matches!(command, Command::Confirm);
+        let submitted = self.draft.clone();
         let job = cx.background_spawn(async move {
             decision::run(
                 &worker,
@@ -44,13 +50,21 @@ impl Desktop {
                 s.review_running = false;
                 match result {
                     Ok(card) => {
-                        if clear {
+                        if clear
+                            && card.error.is_none()
+                            && s.form == Form::Chat
+                            && s.draft == submitted
+                        {
                             s.draft.zeroize();
                         }
                         s.review_open |= card.notice || card.error.is_some() || card.pending;
                         s.decision = card;
                     }
-                    Err(error) => s.status = format!("Check failed · {error:#}"),
+                    Err(error) => {
+                        s.decision.current = None;
+                        s.decision.pending = false;
+                        s.status = format!("Check failed · {error:#}");
+                    }
                 }
                 cx.notify();
             });
@@ -81,7 +95,15 @@ impl Desktop {
                 return;
             }
             Propose => Command::Preview(self.draft.clone()),
-            ConfirmDecision => Command::Confirm,
+            ConfirmDecision => {
+                if self.decision.current.as_ref().is_none_or(|snapshot| {
+                    quotes::Terms::parse(&self.draft).ok().as_ref() != Some(&snapshot.terms)
+                }) {
+                    self.status = "Draft changed. Review the criteria again.".into();
+                    return;
+                }
+                Command::Confirm
+            }
             PauseDecision => {
                 if self.decision.paused {
                     Command::Resume
@@ -110,6 +132,8 @@ impl Desktop {
                     };
                     let offer = &current.offers[key];
                     self.stop_preview(cx);
+                    self.page = 1;
+                    self.query.clear();
                     self.file = Some(Source {
                         root: current.root.clone(),
                         relative: offer.path.clone(),

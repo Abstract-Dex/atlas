@@ -228,6 +228,11 @@ pub fn scan(ws: &Workspace, terms: Terms, day: NaiveDate, cancel: &Cancel) -> Re
     let mut coverage = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for (index, path) in files.iter().enumerate() {
+        ensure!(
+            path.extension().is_some_and(|ext| ext == "txt"),
+            "Confirm unsupported revision {}",
+            path.display()
+        );
         ws.authorize_read(root)?;
         let (source, text) = files::text(root, path, cancel)
             .with_context(|| format!("Cannot read {}", path.display()))?;

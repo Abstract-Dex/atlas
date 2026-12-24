@@ -21,6 +21,22 @@ cargo run --locked
 
 Run `scripts/check-desktop.sh` to inspect dependency isolation, then `cargo test --locked` for the desktop suite. In a graphical session with an unlocked Secret Service collection, run `cargo test --locked --test keychain -- --ignored` to check key storage. The preview uses Poppler on demand. Local state lives in `$XDG_DATA_HOME/atlas-desktop` (normally `~/.local/share/atlas-desktop`). The prototype reads local files and leaves existing installations and their data in place.
 
+### Track an installed-cost decision
+
+The Linux prototype supports one confirmed comparison per workspace. Grant a folder containing three UTF-8 quotes named `A.txt`, `B.txt` and `C.txt`, plus a dedicated `revisions` subfolder. Each offer uses seven lines, whole INR, tax-inclusive scope and an inclusive UTC date. For example, A starts with
+
+```text
+Company letterhead
+Contractor: A
+Revision: 1
+Scope (tax included): reception
+Base: INR 480000
+Installation: included
+Valid through: 2027-03-01
+```
+
+After a chat answer, select **Keep this decision up to date**, then **Edit choice or criteria**. Adjust the draft, select **Review draft**, inspect the clauses and confirm the baseline. Add a new text file under the confirmed revision folder with the same contractor and scope, a higher revision and e.g. `Installation: INR 45000`. Choose **Check now** or reopen the workspace. The checker reads at most 32 revision files of up to 64 KiB each and reports gaps on ambiguous terms. Reconfirmation drafts stay in the composer.
+
 ## Existing service and recovery path
 
 Keep the original installation, volumes and secrets for recovery. Use `cargo build -p atlas --locked` for the service binary. The Compose deployment below also provides the API endpoints used by other applications.

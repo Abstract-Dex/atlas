@@ -500,7 +500,7 @@ impl Desktop {
             Wide => self.width = (self.width + 60.).min(620.),
             Submit if self.form != Form::Chat => self.submit_form(cx),
             Submit => {
-                if self.file.is_none() {
+                if !self.pdf_selected() {
                     self.prepare_question(cx);
                     cx.notify();
                     return;
@@ -722,7 +722,7 @@ impl Render for Desktop {
                     ));
                 }
                 body = body.child(routing.child(self.button(
-                    if self.file.is_some() {
+                    if self.pdf_selected() {
                         "Ask about page"
                     } else {
                         "Ask"
@@ -808,7 +808,7 @@ impl Render for Desktop {
         }
         let value = if self.form != Form::Chat {
             self.form_value()
-        } else if self.draft.is_empty() && self.file.is_none() {
+        } else if self.draft.is_empty() && !self.pdf_selected() {
             "Ask Atlas or write a note".into()
         } else if self.draft.is_empty() {
             "Find a phrase on this page".into()
@@ -852,7 +852,7 @@ impl Render for Desktop {
                         match self.form {
                             Form::Key(_) => "Save key",
                             Form::Workspace => "Create workspace",
-                            Form::Chat if self.file.is_none() => "Ask",
+                            Form::Chat if !self.pdf_selected() => "Ask",
                             _ => "Find",
                         },
                         Submit,
