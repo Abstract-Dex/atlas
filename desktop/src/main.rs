@@ -32,6 +32,8 @@ const PAPER: u32 = 0xf5f7f7;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
+    FindChats,
+    NextCitation,
     Archive,
     ArchiveNext,
     ArchivePrev,
@@ -442,7 +444,9 @@ impl Desktop {
         }
         self.selected = None;
         match action {
-            Archive | ArchiveNext | ArchivePrev | ArchivePage => self.archive_action(action, cx),
+            FindChats | NextCitation | Archive | ArchiveNext | ArchivePrev | ArchivePage => {
+                self.archive_action(action, cx)
+            }
             RemotePreview | RemoteCopy => self.remote_action(action == RemoteCopy, cx),
             Claims | ClaimScan | ClaimApprove | ClaimRefuse | ClaimNext | ClaimOpen
             | BookReview | BookSave | BookRun => self.claim_action(action, cx),
@@ -955,13 +959,17 @@ impl Render for Desktop {
             }
             if let Some(view) = &self.archive {
                 let text = view.text.clone();
-                let has_pdf = view.has_pdf();
+                let selected = view.selected_label();
+                let more = view.multiple_citations();
                 let mut buttons = row()
                     .flex_wrap()
                     .child(self.button("Previous", ArchivePrev, cx))
                     .child(self.button("Next", ArchiveNext, cx));
-                if has_pdf {
-                    buttons = buttons.child(self.button("Open first cited PDF", ArchivePage, cx));
+                if more {
+                    buttons = buttons.child(self.button("Next citation", NextCitation, cx));
+                }
+                if let Some(label) = selected {
+                    buttons = buttons.child(self.button(label, ArchivePage, cx));
                 }
                 side = side
                     .child(buttons)

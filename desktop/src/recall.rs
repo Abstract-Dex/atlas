@@ -54,6 +54,9 @@ impl Desktop {
 
     pub(super) fn memory_action(&mut self, action: Action, cx: &mut Context<Self>) {
         use crate::Action::*;
+        if self.archive.is_some() {
+            self.stop_preview(cx);
+        }
         self.request = None;
         if action == Memory {
             self.close_form();
@@ -129,7 +132,9 @@ impl Desktop {
         if self.memory.paused || self.memory.private {
             return controls;
         }
-        controls = controls.child(self.button("Save draft as note", Note, cx));
+        controls = controls
+            .child(self.button("Save draft as note", Note, cx))
+            .child(self.button("Find draft in chats", FindChats, cx));
         let mut panel = column().p_2().bg(rgb(PAPER)).child(controls);
         if let Some(item) = self.memory.items.get(self.memory_index).cloned() {
             let mut actions = row()
