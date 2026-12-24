@@ -102,6 +102,48 @@ impl Source {
     }
 }
 
+pub fn save_new(
+    root: &Path,
+    name: &str,
+    bytes: &[u8],
+    authorize: impl Fn() -> Result<()>,
+) -> Result<()> {
+    use rustix::fs::{AtFlags, RenameFlags, renameat_with, unlinkat};
+    ensure!(
+        Path::new(name).file_name().is_some_and(|n| n == name),
+        "Choose a single file name"
+    );
+    authorize()?;
+    let dir = File::from(openat2(
+        rustix::fs::CWD,
+        root,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        Mode::empty(),
+        ResolveFlags::NO_SYMLINKS,
+    )?);
+    let temp = format!(".atlas-{}", uuid::Uuid::new_v4());
+    let mut out = File::from(openat2(
+        &dir,
+        temp.as_str(),
+        OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
+        Mode::from_bits_truncate(0o600),
+        ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
+    )?);
+    let publish = (|| {
+        out.write_all(bytes)?;
+        out.sync_all()?;
+        authorize()?;
+        renameat_with(&dir, temp.as_str(), &dir, name, RenameFlags::NOREPLACE)
+            .context("Cannot create output. Check for an existing file.")?;
+        dir.sync_all()?;
+        Ok(())
+    })();
+    if publish.is_err() {
+        let _ = unlinkat(&dir, temp.as_str(), AtFlags::empty());
+    }
+    publish
+}
+
 pub struct Line {
     pub text: String,
     pub bounds: [f32; 4],

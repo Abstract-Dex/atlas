@@ -21,6 +21,7 @@ impl Desktop {
     }
 
     pub(super) fn lock(&mut self, cx: &mut Context<Self>) {
+        self.clear_claim();
         self.reset_review();
         self.memory = memory::View::default();
         self.memory_open = false;
@@ -45,6 +46,7 @@ impl Desktop {
     }
 
     fn accept(&mut self, session: Session, cx: &mut Context<Self>) {
+        self.clear_claim();
         self.pending = None;
         self.busy = false;
         self.status = "Local PDF search".into();

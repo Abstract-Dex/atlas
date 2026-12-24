@@ -1,5 +1,7 @@
 mod account;
 mod ask;
+mod claim_ui;
+mod claims;
 mod decision;
 mod files;
 mod gateway;
@@ -27,6 +29,15 @@ const PAPER: u32 = 0xf5f7f7;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
+    Claims,
+    ClaimScan,
+    ClaimApprove,
+    ClaimRefuse,
+    ClaimNext,
+    ClaimOpen,
+    BookReview,
+    BookSave,
+    BookRun,
     Review,
     Criteria,
     Propose,
@@ -106,6 +117,10 @@ enum FileAction {
 }
 
 struct Desktop {
+    claim: Option<claims::Plan>,
+    claim_index: usize,
+    claim_open: bool,
+    book_review: bool,
     decision: decision::Card,
     review_cancel: Cancel,
     review_running: bool,
@@ -181,6 +196,10 @@ impl Desktop {
         }
         Self {
             memory: memory::View::default(),
+            claim: None,
+            claim_index: 0,
+            claim_open: false,
+            book_review: false,
             decision: decision::Card::default(),
             review_cancel: Cancel::default(),
             review_running: false,
@@ -408,6 +427,8 @@ impl Desktop {
         }
         self.selected = None;
         match action {
+            Claims | ClaimScan | ClaimApprove | ClaimRefuse | ClaimNext | ClaimOpen
+            | BookReview | BookSave | BookRun => self.claim_action(action, cx),
             Review | Criteria | Propose | ConfirmDecision | PauseDecision | StopDecision
             | Acknowledge | CheckNow | DraftMessage | ClauseA | ClauseB | ClauseC => {
                 self.review_action(action, cx)
@@ -699,6 +720,12 @@ impl Render for Desktop {
                 bar = bar.child(self.button(label, Review, cx));
                 if self.review_open {
                     body = body.child(self.review_panel(cx));
+                }
+            }
+            if self.form == Form::Chat {
+                bar = bar.child(self.button("Claims", Claims, cx));
+                if self.claim_open {
+                    body = body.child(self.claim_panel(cx));
                 }
             }
             body = body.child(bar.child(self.button("Lock", Lock, cx)));
