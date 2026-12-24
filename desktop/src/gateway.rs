@@ -140,6 +140,7 @@ pub(crate) fn open(workspace: &Workspace) -> Result<Connection> {
         task TEXT PRIMARY KEY,created INTEGER, question TEXT, answer TEXT, trace TEXT,
         folder TEXT,relative TEXT,version BLOB,page INTEGER,evidence TEXT);")?;
     crate::memory::setup(&db)?;
+    crate::decision::setup(&db)?;
     Ok(db)
 }
 

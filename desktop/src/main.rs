@@ -1,10 +1,13 @@
 mod account;
 mod ask;
+mod decision;
 mod files;
 mod gateway;
 mod local;
 mod memory;
+mod quotes;
 mod recall;
+mod review;
 
 use local::{Change, Installation, PROVIDERS, Session};
 use zeroize::{Zeroize, Zeroizing};
@@ -24,6 +27,18 @@ const PAPER: u32 = 0xf5f7f7;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
+    Review,
+    Criteria,
+    Propose,
+    ConfirmDecision,
+    PauseDecision,
+    StopDecision,
+    Acknowledge,
+    CheckNow,
+    DraftMessage,
+    ClauseA,
+    ClauseB,
+    ClauseC,
     Memory,
     NewChat,
     PrivateChat,
@@ -85,11 +100,17 @@ struct Preview {
 }
 
 enum FileAction {
+    Text(String),
     Show(Preview),
     Reveal(PathBuf),
 }
 
 struct Desktop {
+    decision: decision::Card,
+    review_cancel: Cancel,
+    review_running: bool,
+    review_open: bool,
+    text_preview: Option<String>,
     memory: memory::View,
     memory_open: bool,
     memory_index: usize,
@@ -160,6 +181,11 @@ impl Desktop {
         }
         Self {
             memory: memory::View::default(),
+            decision: decision::Card::default(),
+            review_cancel: Cancel::default(),
+            review_running: false,
+            review_open: false,
+            text_preview: None,
             memory_open: false,
             memory_index: 0,
             request: None,
@@ -208,6 +234,7 @@ impl Desktop {
     }
 
     fn stop_preview(&mut self, cx: &mut Context<Self>) {
+        self.text_preview = None;
         self.request = None;
         self.cancel.stop();
         self.cancel = Cancel::default();
@@ -312,6 +339,14 @@ impl Desktop {
                     .checked(std::io::sink(), &worker)
                     .map(FileAction::Reveal);
             }
+            if source.relative.extension().is_some_and(|ext| ext == "txt") {
+                let (found, text) = files::text(&source.root, &source.relative, &worker)?;
+                anyhow::ensure!(
+                    found.version == source.version,
+                    "File changed. Check again."
+                );
+                return Ok(FileAction::Text(text));
+            }
             let page = files::page_at(&source, number, &query, cited, &worker)?;
             let caption = if let Some(i) = page.highlighted {
                 page.lines[i].text.clone()
@@ -340,6 +375,10 @@ impl Desktop {
                     return;
                 }
                 match result {
+                    Ok(FileAction::Text(text)) => {
+                        s.text_preview = Some(text);
+                        s.status = "Text preview".into();
+                    }
                     Ok(FileAction::Show(preview)) => {
                         if s.benchmark {
                             eprintln!("preview_ready_ms={}", start.elapsed().as_millis());
@@ -369,6 +408,10 @@ impl Desktop {
         }
         self.selected = None;
         match action {
+            Review | Criteria | Propose | ConfirmDecision | PauseDecision | StopDecision
+            | Acknowledge | CheckNow | DraftMessage | ClauseA | ClauseB | ClauseC => {
+                self.review_action(action, cx)
+            }
             Memory | NewChat | PrivateChat | PauseMemory | Note | EditNote | NextItem
             | SourceTurn | PinNote | Forget | Clear | DeleteTurn | Retained => {
                 self.memory_action(action, cx)
@@ -457,7 +500,7 @@ impl Desktop {
             Wide => self.width = (self.width + 60.).min(620.),
             Submit if self.form != Form::Chat => self.submit_form(cx),
             Submit => {
-                if self.file.is_none() {
+                if !self.pdf_selected() {
                     self.prepare_question(cx);
                     cx.notify();
                     return;
@@ -643,6 +686,21 @@ impl Render for Desktop {
             if multiple {
                 bar = bar.child(self.button("Switch workspace", Switch, cx));
             }
+            if self.form == Form::Chat
+                && (!self.decision.source.is_empty() || self.decision.error.is_some())
+            {
+                let label = if self.decision.notice {
+                    "Review change"
+                } else if self.decision.baseline.is_some() {
+                    "Tracked decision"
+                } else {
+                    "Keep this decision up to date"
+                };
+                bar = bar.child(self.button(label, Review, cx));
+                if self.review_open {
+                    body = body.child(self.review_panel(cx));
+                }
+            }
             body = body.child(bar.child(self.button("Lock", Lock, cx)));
             if self.settings {
                 body = body.child(self.settings_view(cx));
@@ -664,7 +722,7 @@ impl Render for Desktop {
                     ));
                 }
                 body = body.child(routing.child(self.button(
-                    if self.file.is_some() {
+                    if self.pdf_selected() {
                         "Ask about page"
                     } else {
                         "Ask"
@@ -750,7 +808,7 @@ impl Render for Desktop {
         }
         let value = if self.form != Form::Chat {
             self.form_value()
-        } else if self.draft.is_empty() && self.file.is_none() {
+        } else if self.draft.is_empty() && !self.pdf_selected() {
             "Ask Atlas or write a note".into()
         } else if self.draft.is_empty() {
             "Find a phrase on this page".into()
@@ -794,7 +852,7 @@ impl Render for Desktop {
                         match self.form {
                             Form::Key(_) => "Save key",
                             Form::Workspace => "Create workspace",
-                            Form::Chat if self.file.is_none() => "Ask",
+                            Form::Chat if !self.pdf_selected() => "Ask",
                             _ => "Find",
                         },
                         Submit,
@@ -824,6 +882,14 @@ impl Render for Desktop {
                 .h_full()
                 .p_3()
                 .child(navigation.child(self.button("Close", Close, cx)));
+            if let Some(text) = &self.text_preview {
+                side = side.child(
+                    div()
+                        .id("text-preview")
+                        .overflow_y_scroll()
+                        .child(text.clone()),
+                );
+            }
             if let Some(p) = &self.preview {
                 side = side
                     .child(

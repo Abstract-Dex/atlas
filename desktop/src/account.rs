@@ -21,6 +21,7 @@ impl Desktop {
     }
 
     pub(super) fn lock(&mut self, cx: &mut Context<Self>) {
+        self.reset_review();
         self.memory = memory::View::default();
         self.memory_open = false;
         if let Some(s) = self.session.take() {
@@ -70,9 +71,7 @@ impl Desktop {
             self.settings = false;
             self.memory_open = false;
         }
-        if switched || folder_changed {
-            self.refresh_memory(memory::Edit::Load, cx);
-        }
+        self.refresh_memory(memory::Edit::Load, cx);
         cx.notify();
     }
 

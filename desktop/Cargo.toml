@@ -13,6 +13,8 @@ uuid = { version = "1", features = ["v4"] }
 zeroize = "1"
 ureq = { version = "3.6", features = ["json"] }
 serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+chrono = { version = "0.4", default-features = false, features = ["std","serde"] }
 gpui = { version = "=0.2.2", default-features = false, features = ["x11", "wayland"] }
 sha2 = "0.10"
 roxmltree = "0.20"
