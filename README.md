@@ -49,6 +49,30 @@ Use a dedicated OpenSSH key and the workspace alias shown in Settings. Configure
 
 Each manifest maps a random 32-digit lowercase hex ID to an object containing `path` (absolute), `sha256` (lowercase hex) and optional `export` (true allows copying). Remove the entry to revoke access. The host rechecks each chunk. It needs Poppler for PDFs. Enter the ID and a one-based PDF page or DOCX paragraph in the draft and select **Preview remote**. The excerpt expires after 30 seconds. **Save a local copy** publishes the verified original in the displayed folder. Both operations support originals up to 15 MiB. Local writes require a filesystem supporting unnamed temporary files.
 
+### Package and recover a workspace
+
+From the repository root, run `scripts/package-desktop.sh atlas-linux.tar.gz`. Extract on a matching Linux system with X11 or Wayland, Vulkan, xkbcommon-x11, Poppler, a desktop portal and a Secret Service keyring. Inside the extracted folder, run `sha256sum -c SHA256SUMS` and launch `./atlas-desktop`. The package contains a stripped development build and the optional SQL exporter.
+
+Keep the original release, app key, database backup and matching bucket snapshot together for recovery. Run the SQL against an isolated PostgreSQL restore at migration 17. Materialize a read-only bucket copy with object keys preserved as relative paths. Set `WORKSPACE` to one legacy workspace UUID, `BUCKET` to the absolute bucket path and `DEST` to a new folder under a private directory outside the desktop state. Use a shell with pipefail and standard PostgreSQL connection settings.
+
+```sh
+set -o pipefail
+psql -XAtq -v ON_ERROR_STOP=1 -v workspace="$WORKSPACE" -f export-legacy.sql |
+  ./atlas-desktop --stage-legacy "$BUCKET" "$DEST"
+./atlas-desktop --verify-legacy "$DEST"
+```
+
+Compare counts, total USD and sampled citations with the restore. Keep the verified manifest SHA-256 separately as `DIGEST`. Staging and verification leave the desktop registry untouched. The prototype accepts manifests and individual PDFs up to 256 MiB each. Create the desktop account, close Atlas and run
+
+```sh
+systemd-ask-password 'Atlas desktop password' |
+  ./atlas-desktop --import-legacy "$DEST" "$DIGEST"
+```
+
+On login, use **Switch workspace** to find **Imported** followed by the old workspace ID. Grant the staged `originals` folder and use **Settings → Imported chats** to inspect messages and open the first linked PDF page. Retain the staged folder for future access. The archive preserves source metadata, thread summaries, traces, usage and settings separately from active recall and permissions. Reconnect provider keys in Settings. A missing or deleted source stays unlinked.
+
+Repeating an identical import reuses its workspace. A different manifest for that source is refused. To roll back, switch to the previous desktop workspace or reopen the prior service with the preserved database, objects and app key. Later desktop activity stays in the desktop installation.
+
 ## Existing service and recovery path
 
 Keep the original installation, volumes and secrets for recovery. Use `cargo build -p atlas --locked` for the service binary. The Compose deployment below also provides the API endpoints used by other applications.

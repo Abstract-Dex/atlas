@@ -16,13 +16,13 @@ use zeroize::Zeroizing;
 pub const PROVIDERS: [&str; 3] = ["OpenAI", "Anthropic", "OpenRouter"];
 
 pub struct Installation {
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     _lock: File,
 }
 
 #[derive(Clone)]
 pub struct Session {
-    install: Arc<Installation>,
+    pub(crate) install: Arc<Installation>,
     unlocked: Cancel,
     pub spaces: Vec<(String, String)>,
     pub workspace: Workspace,
@@ -87,11 +87,11 @@ impl Installation {
         Ok((install, exists))
     }
 
-    fn registry(&self) -> Result<Connection> {
+    pub(crate) fn registry(&self) -> Result<Connection> {
         Ok(Connection::open(self.root.join("registry.sqlite"))?)
     }
 
-    fn create_space(&self, db: &Connection, name: &str) -> Result<String> {
+    pub(crate) fn create_space(&self, db: &Connection, name: &str) -> Result<String> {
         let name = name.trim();
         ensure!(
             !name.is_empty() && name.len() <= 64 && !name.contains(char::is_control),
