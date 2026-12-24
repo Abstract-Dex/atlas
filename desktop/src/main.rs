@@ -35,6 +35,9 @@ enum Action {
     OpenAI,
     Anthropic,
     OpenRouter,
+    ReplaceOpenAI,
+    ReplaceAnthropic,
+    ReplaceOpenRouter,
     Folder,
     Approve,
     Decline,
@@ -377,6 +380,9 @@ impl Desktop {
                 }
             }
             NewSpace => self.edit(Form::Workspace),
+            ReplaceOpenAI => self.edit(Form::Key("OpenAI")),
+            ReplaceAnthropic => self.edit(Form::Key("Anthropic")),
+            ReplaceOpenRouter => self.edit(Form::Key("OpenRouter")),
             RevokeFolder => self.change(Change::Folder(None), cx),
             OpenAI | Anthropic | OpenRouter => {
                 let provider = match action {

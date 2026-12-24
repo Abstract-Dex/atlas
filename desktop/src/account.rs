@@ -140,7 +140,16 @@ impl Desktop {
                     self.status = "Enter a key".into();
                     return;
                 }
-                let reference = format!("atlas://credentials/{}", uuid::Uuid::new_v4());
+                let existing = self.session.as_ref().and_then(|s| {
+                    s.workspace
+                        .credentials
+                        .iter()
+                        .find(|(p, _)| p == provider)
+                        .map(|(_, key)| key.clone())
+                });
+                let replacing = existing.is_some();
+                let reference = existing
+                    .unwrap_or_else(|| format!("atlas://credentials/{}", uuid::Uuid::new_v4()));
                 let validation = cx.background_spawn(async move {
                     gateway::validate(provider, input.trim())?;
                     anyhow::Ok(input)
@@ -174,7 +183,7 @@ impl Desktop {
                     let result = save.await;
                     let _ = this.update(cx, |s, cx| {
                         if generation.check().is_err() {
-                            if result.is_ok() {
+                            if result.is_ok() && !replacing {
                                 cx.delete_credentials(&reference).detach();
                             }
                             return;
@@ -281,6 +290,18 @@ impl Desktop {
                 "Add"
             };
             keys = keys.child(self.button(format!("{verb} {provider} key"), action, cx));
+            if verb == "Revoke" {
+                let replace = match action {
+                    Action::OpenAI => Action::ReplaceOpenAI,
+                    Action::Anthropic => Action::ReplaceAnthropic,
+                    _ => Action::ReplaceOpenRouter,
+                };
+                keys = keys.child(self.button(
+                    format!("Replace {provider} in all assigned workspaces"),
+                    replace,
+                    cx,
+                ));
+            }
         }
         panel.child(keys)
     }
