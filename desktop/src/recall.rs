@@ -7,6 +7,7 @@ impl Desktop {
             return;
         };
         self.busy = true;
+        self.reset_review();
         self.request = None;
         let workspace = session.workspace;
         let worker = workspace.clone();
@@ -37,6 +38,9 @@ impl Desktop {
                         }
                         s.memory_index=0;
                         s.memory=view;
+                        if !s.memory.paused && !s.memory.private {
+                            s.decision_job(decision::Command::Check,cx);
+                        }
                         s.status=if source{"Original transcript · use Memory to return"}else if s.memory.private{"Private chat · excluded from memory"}else{"Ready"}.into();
                     }
                     Err(error)=>{

@@ -107,6 +107,49 @@ pub struct Line {
     pub bounds: [f32; 4],
 }
 
+pub fn entries(root: &Path, sub: &Path, limit: usize) -> Result<Vec<PathBuf>> {
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+    let base = openat2(
+        rustix::fs::CWD,
+        root,
+        flags,
+        Mode::empty(),
+        ResolveFlags::NO_SYMLINKS,
+    )?;
+    let dir = openat2(
+        base,
+        sub,
+        flags,
+        Mode::empty(),
+        ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
+    )?;
+    let mut names = Vec::new();
+    for entry in rustix::fs::Dir::new(dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_str()?;
+        if matches!(name, "." | "..") {
+            continue;
+        }
+        ensure!(names.len() < limit, "Too many files to verify");
+        names.push(sub.join(name));
+    }
+    names.sort();
+    Ok(names)
+}
+
+pub fn text(root: &Path, path: &Path, cancel: &Cancel) -> Result<(Source, String)> {
+    cancel.check()?;
+    let mut buffer = Vec::new();
+    open(root, path)?.take(65537).read_to_end(&mut buffer)?;
+    ensure!(buffer.len() <= 65536, "Text file exceeds 64 KiB");
+    let source = Source {
+        root: root.to_owned(),
+        relative: path.to_owned(),
+        version: Sha256::digest(&buffer).into(),
+    };
+    Ok((source, String::from_utf8(buffer)?))
+}
+
 pub struct Page {
     pub count: u32,
     pub lines: Vec<Line>,
