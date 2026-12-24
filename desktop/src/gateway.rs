@@ -113,9 +113,11 @@ fn send(model: Model, key: &[u8], body: &Value) -> Result<Value> {
     } else {
         request.header("Authorization", format!("Bearer {key}"))
     };
-    let mut response = request.send_json(body).map_err(|_| {
-        anyhow::anyhow!("Provider call failed. Reservation held for reconciliation.")
-    })?;
+    let mut response = match request.send_json(body) {
+        Ok(response) => response,
+        Err(e @ ureq::Error::StatusCode(401 | 403)) => return Err(e.into()),
+        Err(_) => bail!("Provider call failed. Reservation held for reconciliation."),
+    };
     ensure!(response.status().is_success(), "Unexpected provider status");
     Ok(response
         .body_mut()
@@ -290,7 +292,21 @@ impl Request {
             reserve(&mut db, &self.task, purpose, model, reserve_amount)?;
             self.workspace.check()?;
             cancel.check()?;
-            let reply = transport(model, key, &body)?;
+            let reply = match transport(model, key, &body) {
+                Err(error)
+                    if matches!(
+                        error.downcast_ref::<ureq::Error>(),
+                        Some(ureq::Error::StatusCode(401 | 403))
+                    ) =>
+                {
+                    db.execute(
+                        "UPDATE usage SET actual=0 WHERE task=? AND purpose=?",
+                        params![self.task, purpose],
+                    )?;
+                    bail!("Provider denied access. Check the saved key and model access.");
+                }
+                result => result?,
+            };
             let charge = cost(model, &reply)?;
             db.execute(
                 "UPDATE usage SET actual=? WHERE task=? AND purpose=?",
