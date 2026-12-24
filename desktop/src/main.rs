@@ -326,13 +326,6 @@ impl Desktop {
         };
         let job = cx.background_spawn(async move {
             session.workspace.authorize_read(&root)?;
-            anyhow::ensure!(
-                document::Unit::for_path(&path).is_some()
-                    || path
-                        .extension()
-                        .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf")),
-                "Choose a PDF, DOCX or TXT file"
-            );
             Source::select(root, &path, &worker)
         });
         cx.spawn(async move |this, cx| {
