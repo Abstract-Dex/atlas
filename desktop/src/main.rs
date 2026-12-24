@@ -36,6 +36,7 @@ enum Action {
     Forget,
     Clear,
     DeleteTurn,
+    Retained,
     Route,
     Jev,
     Ask,
@@ -369,7 +370,9 @@ impl Desktop {
         self.selected = None;
         match action {
             Memory | NewChat | PrivateChat | PauseMemory | Note | EditNote | NextItem
-            | SourceTurn | PinNote | Forget | Clear | DeleteTurn => self.memory_action(action, cx),
+            | SourceTurn | PinNote | Forget | Clear | DeleteTurn | Retained => {
+                self.memory_action(action, cx)
+            }
             Route => {
                 self.request = None;
                 self.pin = match self.pin {

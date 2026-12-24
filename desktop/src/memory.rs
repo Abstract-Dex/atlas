@@ -33,6 +33,7 @@ pub struct Item {
 
 pub enum Edit {
     Load,
+    Retained,
     New(bool),
     Pause,
     Remember(String),
@@ -52,7 +53,7 @@ impl View {
         let broad = query.contains("discuss") || query.contains("remember");
         let mut matches = 0;
         for item in &self.items {
-            if item.note || sources.contains(&item.id) {
+            if item.note || item.label.is_empty() || sources.contains(&item.id) {
                 continue;
             }
             let label = item.label.to_lowercase();
@@ -175,9 +176,10 @@ pub fn apply(ws: &Workspace, edit: Edit, time: i64) -> Result<View> {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )?;
     let mut source = None;
-    let changed = !matches!(edit, Edit::Load | Edit::Source(_));
+    let retained = matches!(edit, Edit::Retained);
+    let changed = !matches!(edit, Edit::Load | Edit::Source(_) | Edit::Retained);
     match edit {
-        Edit::Load => {}
+        Edit::Load | Edit::Retained => {}
         Edit::New(mode) => {
             private = mode;
             thread = Uuid::new_v4().to_string();
@@ -283,6 +285,23 @@ pub fn apply(ws: &Workspace, edit: Edit, time: i64) -> Result<View> {
             view.context.push_str(turn);
             view.context.push('\n');
         }
+    }
+    if retained {
+        // Return handles only. The owner explicitly chooses an original to display.
+        let mut stmt = tx.prepare(
+            "SELECT task FROM turns JOIN permitted USING(task)
+            WHERE hidden=1 AND task NOT IN (SELECT task FROM notes) ORDER BY seq DESC",
+        )?;
+        view.items = stmt
+            .query_map([], |r| {
+                Ok(Item {
+                    id: r.get(0)?,
+                    label: String::new(),
+                    note: false,
+                    pinned: false,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
     }
     if let Some(id) = source {
         let original = tx

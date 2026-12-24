@@ -110,6 +110,11 @@ fn eight_day_correction_pin_pause_and_private_chat() -> Result<()> {
     apply(&ws, Edit::Pause, day8)?;
     assert!(apply(&ws, Edit::New(true), day8)?.context.is_empty());
     add(&db, "private", "Private topic")?;
+    let retained = apply(&ws, Edit::Retained, day8)?;
+    assert!(retained.recall("remember").0.is_empty());
+    assert_eq!(retained.items[0].id, "private");
+    apply(&ws, Edit::Delete(retained.items[0].id.clone()), day8)?;
+    assert!(apply(&ws, Edit::Source("private".into()), day8).is_err());
     let visible = apply(&ws, Edit::New(false), day8 + WEEK)?;
     assert_eq!(visible.context, "Workspace note: Use EUR\n");
     assert_eq!(visible.items.len(), 1);

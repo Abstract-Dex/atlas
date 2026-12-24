@@ -59,6 +59,7 @@ impl Desktop {
                 Edit::New(action == PrivateChat)
             }
             PauseMemory => Edit::Pause,
+            Retained => Edit::Retained,
             Note => Edit::Remember(self.draft.clone()),
             Clear => Edit::Clear,
             NextItem => {
@@ -99,6 +100,19 @@ impl Desktop {
                 PauseMemory,
                 cx,
             ));
+        controls = controls.child(self.button("Retained transcripts", Retained, cx));
+        if let Some(item) = self
+            .memory
+            .items
+            .get(self.memory_index)
+            .filter(|i| i.label.is_empty())
+        {
+            return controls
+                .child(format!("Turn {}", item.id))
+                .child(self.button("Next", NextItem, cx))
+                .child(self.button("Original", SourceTurn, cx))
+                .child(self.button("Delete turn", DeleteTurn, cx));
+        }
         if self.memory.paused || self.memory.private {
             return controls;
         }
