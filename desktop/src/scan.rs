@@ -15,6 +15,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod playbook;
+pub use playbook::Book;
+
+pub enum Start {
+    New(String),
+    Saved(Book, String),
+    Resume,
+}
+
 const LIMIT: i64 = 20_000;
 struct Filter {
     text: Option<Regex>,
@@ -158,6 +167,7 @@ enum Outcome {
 }
 
 pub struct Report {
+    pub proposal: Option<Book>,
     pub summary: String,
     pub pending: bool,
     pub options: Vec<(Source, u32, Option<usize>)>,
@@ -171,10 +181,11 @@ pub struct Scan {
     filter: Filter,
     query: String,
     id: String,
+    version: Option<i64>,
 }
 
 impl Scan {
-    pub fn open(workspace: Workspace, new: Option<String>, cancel: &Cancel) -> Result<Self> {
+    pub fn open(workspace: Workspace, start: Start, cancel: &Cancel) -> Result<Self> {
         let root = workspace.folder.clone().context("Choose a folder first")?;
         workspace.authorize_read(&root)?;
         let mut db = Connection::open(&workspace.path)?;
@@ -187,14 +198,20 @@ impl Scan {
               DELETE FROM folder_search;
               DELETE FROM candidates;
           END;")?;
+        playbook::setup(&db)?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         workspace.authorize_read(&root)?;
         cancel.check()?;
-        let (id, query): (String, String) = if let Some(query) = new {
+        let (id, query): (String, String) = if let Start::New(query) | Start::Saved(_, query) =
+            &start
+        {
             let id = uuid::Uuid::new_v4().to_string();
             tx.execute_batch("DELETE FROM folder_search; DELETE FROM candidates; INSERT INTO candidates(path) VALUES('.');")?;
             tx.execute("INSERT INTO folder_search VALUES(?,?)", params![id, query])?;
-            (id, query)
+            if let Start::Saved(book, _) = &start {
+                book.bind(&workspace, &tx, &id)?;
+            }
+            (id, query.clone())
         } else {
             tx.query_row("SELECT id,query FROM folder_search", [], |r| {
                 Ok((r.get(0)?, r.get(1)?))
@@ -202,7 +219,8 @@ impl Scan {
             .optional()?
             .context("Start a folder search first")?
         };
-        let filter = Filter::parse(&query)?;
+        let mut filter = Filter::parse(&query)?;
+        let version = Book::resume(&tx, &id, &mut filter)?;
         cancel.check()?;
         tx.commit()?;
         Ok(Self {
@@ -212,6 +230,7 @@ impl Scan {
             filter,
             query,
             id,
+            version,
         })
     }
 
@@ -338,11 +357,21 @@ impl Scan {
         } else {
             "Finished"
         };
+        let proposal = if pending == 0 && self.version.is_none() {
+            Some(Book::draft(&self.workspace, &tx, &self.id, &self.filter)?)
+        } else {
+            None
+        };
+        let prefix = self
+            .version
+            .map(|v| format!("Folder search v{v} · "))
+            .unwrap_or_default();
         let summary = format!(
-            "{coverage} · {checked} checked · {skipped} skipped · {failed} failed · {pending} queued · {}",
+            "{prefix}{coverage} · {checked} checked · {skipped} skipped · {failed} failed · {pending} queued · {}",
             self.query
         );
         Ok(Report {
+            proposal,
             summary,
             pending: pending > 0,
             options,

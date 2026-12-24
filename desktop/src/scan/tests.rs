@@ -4,7 +4,11 @@ use std::{fs, os::unix::fs::symlink};
 use zeroize::Zeroizing;
 
 fn open(workspace: Workspace, new: Option<String>) -> Result<Scan> {
-    Scan::open(workspace, new, &Cancel::default())
+    Scan::open(
+        workspace,
+        new.map_or(Start::Resume, Start::New),
+        &Cancel::default(),
+    )
 }
 
 fn finish(job: &mut Scan) -> Result<Report> {
@@ -136,5 +140,78 @@ fn receipt_search_can_treat_pipes_as_text() -> Result<()> {
     let filter = Filter::parse(&format!("literal:{phrase}"))?;
     assert!(filter.text.unwrap().is_match(phrase));
     assert!(filter.path.is_none() && filter.extension.is_empty());
+    Ok(())
+}
+
+#[test]
+fn playbook_review_rejects_stale_or_broader_runs_and_reopens_after_restart() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("project");
+    fs::create_dir(&root)?;
+    fs::write(root.join("one.txt"), "New phrase")?;
+    fs::write(root.join("two.docx"), "Invalid Word body")?;
+    let login = |create| {
+        Installation::at(tmp.path().join("app"))?
+            .0
+            .authenticate(create, Zeroizing::new("one account".into()))
+    };
+    {
+        let current = login(true)?.change(Change::Folder(Some(root.clone())))?;
+        let ws = &current.workspace;
+        let proposal = |query: &str| {
+            finish(&mut open(ws.clone(), Some(query.into()))?)?
+                .proposal
+                .context("Missing draft")
+        };
+        let stale = proposal("||txt")?;
+        let listing = proposal("||txt")?;
+        assert!(stale.save(ws).is_err());
+        assert!(Book::load(ws).is_err());
+        listing.save(ws)?;
+        assert!(listing.save(ws).is_err());
+        let first = Book::load(ws)?;
+        let run = |book: Book, query: &str| {
+            Scan::open(
+                ws.clone(),
+                Start::Saved(book, query.into()),
+                &Cancel::default(),
+            )
+        };
+        assert!(run(first.clone(), "new phrase").is_err());
+        assert!(run(first.clone(), "||docx").is_err());
+        let report = finish(&mut run(first.clone(), "")?)?;
+        assert_eq!(report.options.len(), 1);
+        assert!(report.proposal.is_none());
+        let second = proposal("one-off text|one.txt|txt")?;
+        assert!(!second.description().contains("one-off"));
+        assert!(!second.description().contains("one.txt"));
+        second.save(ws)?;
+        assert!(run(first, "").is_err());
+        let approved = Book::load(ws)?;
+        assert!(approved.description().contains("v2"));
+        run(approved, "New phrase")?;
+        current.lock();
+    }
+    let session = login(false)?;
+    let report = finish(&mut open(session.workspace.clone(), None)?)?;
+    assert!(report.summary.contains("v2"));
+    assert_eq!(report.options.len(), 1);
+    assert_eq!(report.options[0].2, Some(0));
+    assert!(report.gaps[0].contains("Outside filter"));
+    let approved = Book::load(&session.workspace)?;
+    let reapproved = session.change(Change::Folder(Some(root.clone())))?;
+    assert!(Book::load(&reapproved.workspace).is_ok());
+    assert!(
+        Scan::open(
+            reapproved.workspace.clone(),
+            Start::Saved(approved, String::new()),
+            &Cancel::default()
+        )
+        .is_err()
+    );
+    let renewed = reapproved
+        .change(Change::Folder(None))?
+        .change(Change::Folder(Some(root)))?;
+    assert!(Book::load(&renewed.workspace).is_err());
     Ok(())
 }

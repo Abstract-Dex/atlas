@@ -14,6 +14,8 @@ For UTF-8 TXT or DOCX, the sidebar numbers lines or Word body paragraphs. **Ask 
 
 **Pause scan** and **Resume saved** use one saved queue per workspace. A new scan replaces the filters and results. Changing or revoking the folder clears them. Resume uses the saved file versions and already listed directories. Start a new scan to include changes. Limits are 4,096 entries per directory and 20,000 queued and processed entries combined. Directories exceeding either bound are reported as gaps.
 
+After a manual scan, choose **Save as playbook** and review the proposed folder, file types, text extraction permission and limits. **Confirm permissions** saves a new version. **View playbook** loads the latest version. Enter fresh filters and choose **Run with draft**. Each run uses the same local coverage report and resume controls. Only the scan checkpoint keeps the individual query, path and dates. Revoking the folder deletes the saved versions.
+
 For questions, add an OpenAI, Anthropic or OpenRouter key in Settings. Atlas validates it with that provider before saving. Enter your question, choose **Ask about page**, review the disclosure and choose **Send once**. The provider receives the question and numbered text from the selected page. Auto chooses among the workspace’s assigned starter models. Click the routing control to pin one. Optional Jev routing sends up to 2,000 characters of the question to OpenRouter for classification.
 
 The prototype reserves estimated spend against USD 1 per question and USD 10 per workspace per UTC month. Direct calls use fixed token rates and OpenRouter uses reported cost. An uncertain charge holds its reservation. The desktop currently supports one saved key per provider across workspaces.
