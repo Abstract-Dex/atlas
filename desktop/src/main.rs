@@ -32,6 +32,8 @@ const PAPER: u32 = 0xf5f7f7;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
+    FindChats,
+    NextCitation,
     Archive,
     ArchiveNext,
     ArchivePrev,
@@ -352,7 +354,11 @@ impl Desktop {
         let Some(source) = self.file.clone() else {
             return;
         };
+        let transcript = self.archive.take();
         self.stop_preview(cx);
+        if !reveal {
+            self.archive = transcript;
+        }
         self.sidebar = !reveal;
         self.status = "Checking version…".into();
         let token = self.cancel.clone();
@@ -442,7 +448,9 @@ impl Desktop {
         }
         self.selected = None;
         match action {
-            Archive | ArchiveNext | ArchivePrev | ArchivePage => self.archive_action(action, cx),
+            FindChats | NextCitation | Archive | ArchiveNext | ArchivePrev | ArchivePage => {
+                self.archive_action(action, cx)
+            }
             RemotePreview | RemoteCopy => self.remote_action(action == RemoteCopy, cx),
             Claims | ClaimScan | ClaimApprove | ClaimRefuse | ClaimNext | ClaimOpen
             | BookReview | BookSave | BookRun => self.claim_action(action, cx),
@@ -955,17 +963,23 @@ impl Render for Desktop {
             }
             if let Some(view) = &self.archive {
                 let text = view.text.clone();
-                let has_pdf = view.has_pdf();
+                let selected = view.selected_label();
+                let more = view.multiple_citations();
                 let mut buttons = row()
                     .flex_wrap()
-                    .child(self.button("Previous", ArchivePrev, cx))
-                    .child(self.button("Next", ArchiveNext, cx));
-                if has_pdf {
-                    buttons = buttons.child(self.button("Open first cited PDF", ArchivePage, cx));
+                    .child(self.button("Previous message", ArchivePrev, cx))
+                    .child(self.button("Next message", ArchiveNext, cx));
+                if more {
+                    buttons = buttons.child(self.button("Next citation", NextCitation, cx));
                 }
-                side = side
-                    .child(buttons)
-                    .child(div().id("archive").overflow_y_scroll().child(text));
+                if let Some(label) = selected {
+                    buttons = buttons.child(self.button(label, ArchivePage, cx));
+                }
+                let mut message = div().id("archive").overflow_y_scroll().child(text);
+                if self.file.is_some() {
+                    message = message.max_h(px(145.));
+                }
+                side = side.child(buttons).child(message);
             }
             if let Some(p) = &self.preview {
                 side = side

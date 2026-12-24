@@ -21,6 +21,8 @@ cargo run --locked
 
 Run `scripts/check-desktop.sh` to inspect dependency isolation, then `cargo test --locked` for the desktop suite. In a graphical session with an unlocked Secret Service collection, run `cargo test --locked --test keychain -- --ignored` to check key storage. The preview uses Poppler on demand. Local state lives in `$XDG_DATA_HOME/atlas-desktop` (normally `~/.local/share/atlas-desktop`). The prototype reads local files and leaves existing installations and their data in place.
 
+To find an earlier message, enter a phrase in the composer and choose **Memory → Find draft in chats**. Atlas searches the current workspace locally, including imported messages. **Previous** and **Next** cycle through matches. Use **Next citation** to select a source and **Open** to check the original version and display its page. Native citations highlight the saved line. Private, paused and forgotten turns stay out of search.
+
 ### Track an installed-cost decision
 
 The Linux prototype supports one confirmed comparison per workspace. Grant a folder containing three UTF-8 quotes named `A.txt`, `B.txt` and `C.txt`, plus a dedicated `revisions` subfolder. Each offer uses seven lines, whole INR, tax-inclusive scope and an inclusive UTC date. For example, A starts with
@@ -69,7 +71,7 @@ systemd-ask-password 'Atlas desktop password' |
   ./atlas-desktop --import-legacy "$DEST" "$DIGEST"
 ```
 
-On login, use **Switch workspace** to find **Imported** followed by the old workspace ID. Grant the staged `originals` folder and use **Settings → Imported chats** to inspect messages and open the first linked PDF page. Retain the staged folder for future access. The archive preserves source metadata, thread summaries, traces, usage and settings separately from active recall and permissions. Reconnect provider keys in Settings. A missing or deleted source stays unlinked.
+On login, use **Switch workspace** to find **Imported** followed by the old workspace ID. Grant the staged `originals` folder and use **Settings → Imported chats** to inspect messages and open cited PDF pages. Retain the staged folder for future access. The archive preserves source metadata, thread summaries, traces, usage and settings separately from active recall and permissions. Reconnect provider keys in Settings. A missing or deleted source stays unlinked.
 
 Repeating an identical import reuses its workspace. A different manifest for that source is refused. To roll back, switch to the previous desktop workspace or reopen the prior service with the preserved database, objects and app key. Later desktop activity stays in the desktop installation.
 

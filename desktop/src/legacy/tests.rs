@@ -68,6 +68,11 @@ fn verified_import_retry_restart_and_cited_page() -> Result<()> {
     assert!(imported.workspace.credentials.is_empty());
     let view = Transcript::read(&imported.workspace, 0)?;
     assert!(
+        Transcript::find(&imported.workspace, "see [2", 0)?
+            .text
+            .contains("See [2, 3]")
+    );
+    assert!(
         Transcript::read(&imported.workspace, 1)?
             .text
             .contains("failed · Provider unavailable")
@@ -80,7 +85,8 @@ fn verified_import_retry_restart_and_cited_page() -> Result<()> {
     assert!(view.open(&imported.workspace, &cancel).is_err());
     let folder = dest.join("originals");
     let granted = imported.change(Change::Folder(Some(folder.clone())))?;
-    let (file, number) = view.open(&granted.workspace, &cancel)?;
+    let (file, number, line) = view.open(&granted.workspace, &cancel)?;
+    assert_eq!(line, None);
     assert_eq!(number, 1);
     assert_eq!(
         files::page(&file, number, "eastern plots", &cancel)?.count,

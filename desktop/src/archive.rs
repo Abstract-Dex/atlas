@@ -2,6 +2,7 @@ use crate::{
     files::{Cancel, Source},
     local::Workspace,
 };
+use crate::{gateway, memory};
 use anyhow::{Context as _, Result, ensure};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use std::collections::HashSet;
@@ -20,13 +21,129 @@ fn cited(content: &str) -> HashSet<i64> {
         .collect()
 }
 
+#[derive(Clone)]
 pub struct Transcript {
     pub text: String,
-    pub index: i64,
-    citations: Vec<(String, String, u32)>,
+    workspace: String,
+    index: i64,
+    search: Option<String>,
+    revision: Option<i64>,
+    selected: usize,
+    citations: Vec<Citation>,
+}
+
+#[derive(Clone)]
+struct Citation {
+    number: i64,
+    name: String,
+    version: String,
+    page: u32,
+    line: Option<usize>,
 }
 
 impl Transcript {
+    pub(crate) fn find(workspace: &Workspace, query: &str, index: i64) -> Result<Self> {
+        let query = query.trim();
+        ensure!(!query.is_empty(), "Type a search phrase in the draft");
+        let mut db = gateway::open(workspace)?;
+        // Simple Unicode folding keeps matches on original character boundaries.
+        let phrase = regex::RegexBuilder::new(&regex::escape(query))
+            .case_insensitive(true)
+            .build()?;
+        db.create_scalar_function(
+            "contains_phrase",
+            1,
+            rusqlite::functions::FunctionFlags::SQLITE_UTF8,
+            move |args| Ok(phrase.is_match(&args.get::<String>(0)?)),
+        )?;
+        let tx = db.transaction()?;
+        memory::permitted(&tx)?;
+        let revision: i64 = tx
+            .query_row(
+                "SELECT revision FROM memory_state WHERE paused=0 AND private=0",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?
+            .context("Return to a chat with memory enabled")?;
+        // Only collect IDs. Fetch one full answer at a time, outside normal recall.
+        let mut matches = tx.prepare(
+            "SELECT task FROM turns JOIN permitted USING(task)
+             WHERE hidden=0 AND task NOT IN (SELECT task FROM notes)
+             AND (contains_phrase(question) OR contains_phrase(answer))
+             ORDER BY seq DESC",
+        )?;
+        let native = matches
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut imported = Vec::new();
+        if tx.table_exists(None, "legacy_messages")? {
+            imported = tx
+                .prepare(
+                    "SELECT position FROM legacy_messages
+                     WHERE contains_phrase(content) ORDER BY position",
+                )?
+                .query_map([], |row| row.get::<_, i64>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+        }
+        let count = native.len() + imported.len();
+        ensure!(count > 0, "No matching messages in this workspace");
+        let index = index.rem_euclid(count as i64) as usize;
+        let mut view = if let Some(task) = native.get(index) {
+            Self::native(workspace, &tx, task)?
+        } else {
+            Self::read(workspace, imported[index - native.len()])?
+        };
+        view.text = format!("Match {} of {count}\n{}", index + 1, view.text);
+        view.index = index as i64;
+        view.search = Some(query.to_owned());
+        view.revision = Some(revision);
+        workspace.check()?;
+        Ok(view)
+    }
+
+    fn native(workspace: &Workspace, db: &Connection, task: &str) -> Result<Self> {
+        let mut text = db.query_row(
+            "SELECT question, answer, trace FROM permitted WHERE task=?",
+            [task],
+            |row| {
+                let question: String = row.get(0)?;
+                let answer: String = row.get(1)?;
+                let trace: String = row.get(2)?;
+                Ok(format!("You · {question}\n\nAtlas · {answer}\n\n{trace}"))
+            },
+        )?;
+        let mut citations = Vec::new();
+        let mut anchors = db.prepare(
+            "SELECT relative,lower(hex(version)),page,value->>'line'
+             FROM permitted,json_each(evidence) WHERE task=? AND folder IS NOT NULL ORDER BY key",
+        )?;
+        let mut rows = anchors.query([task])?;
+        while let Some(row) = rows.next()? {
+            let name: String = row.get(0)?;
+            let page = row.get(2)?;
+            let number: i64 = row.get(3)?;
+            ensure!(number > 0, "Missing cited line");
+            text.push_str(&format!("\n[{number}] {name} · page {page}"));
+            citations.push(Citation {
+                name,
+                version: row.get(1)?,
+                page,
+                number,
+                line: Some((number - 1) as usize),
+            });
+        }
+        Ok(Self {
+            text,
+            workspace: workspace.id.clone(),
+            index: 0,
+            search: None,
+            revision: None,
+            selected: 0,
+            citations,
+        })
+    }
+
     pub fn read(workspace: &Workspace, index: i64) -> Result<Self> {
         workspace.check()?;
         let db = Connection::open_with_flags(&workspace.path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
@@ -84,7 +201,13 @@ impl Transcript {
                 row.get::<_, Option<u32>>(3)?,
             ) {
                 text.push_str(&format!("\n[{number}] {name} · page {page}"));
-                citations.push((name, version, page));
+                citations.push(Citation {
+                    number,
+                    name,
+                    version,
+                    page,
+                    line: None,
+                });
             } else {
                 text.push_str(&format!("\n[{number}] No local page"));
             }
@@ -92,62 +215,101 @@ impl Transcript {
         workspace.check()?;
         Ok(Self {
             text,
+            workspace: workspace.id.clone(),
+            search: None,
+            revision: None,
+            selected: 0,
             index,
             citations,
         })
     }
 
-    pub(crate) fn open(&self, workspace: &Workspace, cancel: &Cancel) -> Result<(Source, u32)> {
-        let (name, hash, page) = self.citations.first().context("No PDF citation")?;
+    pub(crate) fn open(
+        &self,
+        workspace: &Workspace,
+        cancel: &Cancel,
+    ) -> Result<(Source, u32, Option<usize>)> {
+        ensure!(self.workspace == workspace.id, "Workspace changed");
+        let citation = self
+            .citations
+            .get(self.selected)
+            .context("No PDF citation")?;
         let root = workspace
             .folder
             .as_ref()
-            .context("Grant the imported originals folder first")?;
+            .context("Grant the originals folder first")?;
         workspace.authorize_read(root)?;
-        let source = Source::select(root.clone(), &root.join(name), cancel)?;
+        if let Some(revision) = self.revision {
+            memory::verify(&gateway::open(workspace)?, revision)?;
+        }
+        let source = Source::select(root.clone(), &root.join(&citation.name), cancel)?;
         let digest: String = source.version.iter().map(|b| format!("{b:02x}")).collect();
         ensure!(
-            &digest == hash,
-            "Original changed. Reconnect the verified export."
+            digest == citation.version,
+            "Original changed. Reconnect the cited version."
         );
         workspace.authorize_read(root)?;
-        Ok((source, *page))
+        Ok((source, citation.page, citation.line))
     }
 
-    pub fn has_pdf(&self) -> bool {
-        !self.citations.is_empty()
+    pub fn selected_label(&self) -> Option<String> {
+        self.citations
+            .get(self.selected)
+            .map(|c| format!("Open [{}] · page {}", c.number, c.page))
+    }
+    pub fn multiple_citations(&self) -> bool {
+        self.citations.len() > 1
+    }
+    fn advance(&mut self) {
+        self.selected = (self.selected + 1) % self.citations.len().max(1);
     }
 }
 
 use crate::{Action, Desktop};
 use gpui::{AppContext, Context};
 
+#[cfg(test)]
+mod tests;
+
 impl Desktop {
     pub(super) fn archive_action(&mut self, action: Action, cx: &mut Context<Self>) {
         let Some(session) = self.session.clone() else {
             return;
         };
-        let previous = self.archive.take();
-        self.stop_preview(cx);
-        self.file = None;
-        self.query.clear();
+        if action == Action::NextCitation {
+            if let Some(view) = &mut self.archive {
+                view.advance();
+            }
+            return;
+        }
+        let previous = self.archive.clone();
+        let search = match action {
+            Action::FindChats => Some(self.draft.clone()),
+            Action::ArchiveNext | Action::ArchivePrev => {
+                previous.as_ref().and_then(|v| v.search.clone())
+            }
+            _ => None,
+        };
         self.busy = true;
         let token = self.cancel.clone();
         let worker = token.clone();
         let job = cx.background_spawn(async move {
             let workspace = session.workspace;
             if action == Action::ArchivePage {
-                let page = previous
-                    .context("Choose a message")?
-                    .open(&workspace, &worker)?;
-                return Ok::<_, anyhow::Error>((None, Some(page)));
+                let view = previous.context("Choose a message")?;
+                let page = view.open(&workspace, &worker)?;
+                return Ok::<_, anyhow::Error>((Some(view), Some(page)));
             }
             let index = match action {
                 Action::ArchiveNext => previous.map_or(0, |v| v.index + 1),
                 Action::ArchivePrev => previous.map_or(0, |v| v.index - 1),
                 _ => 0,
             };
-            Ok((Some(Transcript::read(&workspace, index)?), None))
+            let view = match search {
+                Some(query) => Transcript::find(&workspace, &query, index)?,
+                None => Transcript::read(&workspace, index)?,
+            };
+            Ok((Some(view), None))
         });
         cx.spawn(async move |this, cx| {
             let result = job.await;
@@ -157,15 +319,26 @@ impl Desktop {
                 }
                 s.busy = false;
                 match result {
-                    Ok((_, Some((source, page)))) => {
+                    Ok((view, Some((source, page, line)))) => {
+                        s.query.clear();
                         s.file = Some(source);
                         s.page = page;
-                        s.load(false, cx);
+                        s.archive = view;
+                        s.load_at(false, line, cx);
                     }
                     Ok((view, None)) => {
+                        s.stop_preview(cx);
+                        s.file = None;
+                        s.query.clear();
+                        let searching = view.as_ref().is_some_and(|v| v.search.is_some());
                         s.archive = view;
                         s.sidebar = true;
-                        s.status = "Imported transcript · excluded from recall".into();
+                        s.status = if searching {
+                            "Local chat search"
+                        } else {
+                            "Imported transcript · excluded from recall"
+                        }
+                        .into();
                     }
                     Err(error) => s.status = error.to_string(),
                 }

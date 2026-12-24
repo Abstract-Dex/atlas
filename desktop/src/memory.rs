@@ -166,6 +166,15 @@ pub fn verify(db: &Connection, revision: i64) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn permitted(db: &Connection) -> Result<()> {
+    db.execute_batch("CREATE TEMP VIEW permitted AS
+        WITH RECURSIVE excluded(id) AS (
+            SELECT task FROM answers WHERE folder IS NOT NULL AND folder IS NOT (SELECT folder FROM policy)
+            UNION SELECT dependent FROM provenance JOIN excluded ON source=excluded.id)
+        SELECT * FROM answers WHERE task NOT IN excluded;")?;
+    Ok(())
+}
+
 pub fn apply(ws: &Workspace, edit: Edit, time: i64) -> Result<View> {
     let mut db = gateway::open(ws)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -237,11 +246,7 @@ pub fn apply(ws: &Workspace, edit: Edit, time: i64) -> Result<View> {
         revision,
         ..Default::default()
     };
-    tx.execute_batch("CREATE TEMP VIEW permitted AS
-        WITH RECURSIVE excluded(id) AS (
-            SELECT task FROM answers WHERE folder IS NOT NULL AND folder IS NOT (SELECT folder FROM policy)
-            UNION SELECT dependent FROM provenance JOIN excluded ON source=excluded.id)
-        SELECT * FROM answers WHERE task NOT IN excluded;")?;
+    permitted(&tx)?;
     if !paused && !private {
         summarize(&tx, &view.thread, time)?;
         let mut statement=tx.prepare("

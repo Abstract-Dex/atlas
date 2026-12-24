@@ -1,4 +1,5 @@
 use super::*;
+use crate::archive::Transcript;
 use crate::local::Installation;
 use zeroize::Zeroizing;
 
@@ -14,6 +15,8 @@ fn revoked_folder_blocks_derived_transcripts() -> Result<()> {
     let view = apply(&ws, Edit::Load, START)?;
     assert!(view.history.is_empty() && view.items.is_empty());
     assert!(apply(&ws, Edit::Source("followup".into()), START).is_err());
+    assert!(Transcript::find(&ws, "original", 0).is_err());
+    assert!(Transcript::find(&ws, "quotation", 0).is_err());
     Ok(())
 }
 #[test]
@@ -35,10 +38,17 @@ fn interrupted_coverage_rolls_back_and_switch_invalidates_worker() -> Result<()>
     );
     let recovered = apply(ws, Edit::Load, START + 3 * WEEK)?;
     assert_eq!(recovered.items.len(), 1);
+    assert!(
+        Transcript::find(ws, "matter", 0)?
+            .text
+            .contains("Personal matter")
+    );
     let work = session.change(crate::local::Change::Create("Work".into()))?;
     assert!(apply(ws, Edit::Load, START + 3 * WEEK).is_err());
     let other = apply(&work.workspace, Edit::Load, START + 3 * WEEK)?;
     assert!(other.recall("Personal matter").0.is_empty());
+    assert!(Transcript::find(&work.workspace, "matter", 0).is_err());
+    assert!(Transcript::find(ws, "matter", 0).is_err());
     Ok(())
 }
 fn fixture() -> Result<(tempfile::TempDir, Workspace)> {
@@ -79,6 +89,8 @@ fn exact_cutoff_concurrent_restart_and_suppression() -> Result<()> {
     assert_eq!(source.history[0].1, "Use INR. Grouping is tentative.");
     let forgotten = apply(&ws, Edit::Forget("quiet".into()), START + WEEK)?;
     assert!(forgotten.items.is_empty());
+    assert!(Transcript::find(&ws, "tentative", 0).is_err());
+    assert!(Transcript::find(&ws, "resurfaced", 0).is_err());
     assert!(verify(&db, before.revision).is_err());
     assert_eq!(count()?, 0);
     apply(&ws, Edit::Load, START + 3 * WEEK)?;
@@ -116,6 +128,7 @@ fn eight_day_correction_pin_pause_and_private_chat() -> Result<()> {
     apply(&ws, Edit::Delete(retained.items[0].id.clone()), day8)?;
     assert!(apply(&ws, Edit::Source("private".into()), day8).is_err());
     let visible = apply(&ws, Edit::New(false), day8 + WEEK)?;
+    assert!(Transcript::find(&ws, "topic", 0).is_err());
     assert_eq!(visible.context, "Workspace note: Use EUR\n");
     assert_eq!(visible.items.len(), 1);
     assert!(apply(&ws, Edit::Clear, day8 + WEEK)?.items.is_empty());
