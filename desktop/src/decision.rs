@@ -95,8 +95,10 @@ pub fn run(
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?))
             })?;
         let baseline: Snapshot = serde_json::from_str(&encoded)?;
-        if ws.authorize_read(&baseline.root).is_err() {
+        if !matches!(command, Command::Stop) && ws.authorize_read(&baseline.root).is_err() {
             return Ok(Card {
+                source: id.clone(),
+                revision: *v,
                 error: Some("Reconnect the confirmed quote folder".into()),
                 ..Default::default()
             });

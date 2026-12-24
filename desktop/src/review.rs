@@ -175,6 +175,11 @@ impl Desktop {
                 .child(self.button("Stop tracking", StopDecision, cx));
         }
         if let Some(error) = card.error {
+            if card.baseline.is_none() && card.revision > 0 {
+                return column()
+                    .child(error)
+                    .child(self.button("Stop tracking", StopDecision, cx));
+            }
             details.push(error);
         }
         if !card.paused {
