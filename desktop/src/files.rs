@@ -148,7 +148,7 @@ fn helper(cmd: &mut Command, cancel: &Cancel) -> Result<Vec<u8>> {
     Ok(data)
 }
 
-fn layout(bytes: &[u8]) -> Result<Vec<Line>> {
+fn layout(bytes: &[u8], rotated: bool) -> Result<Vec<Line>> {
     let xml = std::str::from_utf8(bytes)?;
     let tree =
         roxmltree::Document::parse(&xml[xml.find("<html").context("Missing PDF layout")?..])?;
@@ -166,6 +166,8 @@ fn layout(bytes: &[u8]) -> Result<Vec<Line>> {
     };
     let w = value(page, "width")?;
     let h = value(page, "height")?;
+    // pdftotext rotates the coordinates, but reports media box dimensions.
+    let (w, h) = if rotated { (h, w) } else { (w, h) };
     ensure!(w > 0. && h > 0., "Invalid page dimensions");
     page.descendants()
         .filter(|n| n.tag_name().name() == "line")
@@ -193,6 +195,19 @@ pub fn page(source: &Source, number: u32, query: &str, cancel: &Cancel) -> Resul
     let snapshot = tempfile::NamedTempFile::new()?;
     source.checked(snapshot.as_file(), cancel)?;
     let n = number.to_string();
+    let info = helper(
+        Command::new("pdfinfo")
+            .args(["-f", &n, "-l", &n])
+            .arg(snapshot.path()),
+        cancel,
+    )?;
+    let info = String::from_utf8_lossy(&info);
+    let angle = info
+        .lines()
+        .rev()
+        .find_map(|line| line.split_once(" rot:").map(|(_, v)| v.trim()))
+        .context("Missing page rotation")?
+        .parse::<i32>()?;
     let text = helper(
         Command::new("pdftotext")
             .args(["-bbox-layout", "-f", &n, "-l", &n])
@@ -200,7 +215,7 @@ pub fn page(source: &Source, number: u32, query: &str, cancel: &Cancel) -> Resul
             .arg("-"),
         cancel,
     )?;
-    let lines = layout(&text)?;
+    let lines = layout(&text, angle.rem_euclid(180) == 90)?;
     let png = helper(
         Command::new("pdftocairo")
             .args([
@@ -245,6 +260,12 @@ pub fn page(source: &Source, number: u32, query: &str, cancel: &Cancel) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn landscape_coordinates_use_the_displayed_axes() -> Result<()> {
+        let xml = br#"<html><page width="600" height="800"><line xMin="600" yMin="60" xMax="800" yMax="120"/></page></html>"#;
+        assert_eq!(layout(xml, true)?[0].bounds, [0.75, 0.1, 1., 0.2]);
+        Ok(())
+    }
     #[test]
     fn reject_escape_replacement_and_cancellation() -> Result<()> {
         let dir = tempfile::tempdir()?;
