@@ -41,6 +41,16 @@ struct Citation {
     line: Option<usize>,
 }
 
+impl Citation {
+    fn position(&self) -> String {
+        if let Some(unit) = crate::document::Unit::for_path(std::path::Path::new(&self.name)) {
+            format!("{} {}", unit.name(), self.number)
+        } else {
+            format!("page {}", self.page)
+        }
+    }
+}
+
 impl Transcript {
     pub(crate) fn find(workspace: &Workspace, query: &str, index: i64) -> Result<Self> {
         let query = query.trim();
@@ -124,14 +134,19 @@ impl Transcript {
             let page = row.get(2)?;
             let number: i64 = row.get(3)?;
             ensure!(number > 0, "Missing cited line");
-            text.push_str(&format!("\n[{number}] {name} · page {page}"));
-            citations.push(Citation {
+            let citation = Citation {
                 name,
                 version: row.get(1)?,
                 page,
                 number,
                 line: Some((number - 1) as usize),
-            });
+            };
+            text.push_str(&format!(
+                "\n[{number}] {} · {}",
+                citation.name,
+                citation.position()
+            ));
+            citations.push(citation);
         }
         Ok(Self {
             text,
@@ -233,7 +248,7 @@ impl Transcript {
         let citation = self
             .citations
             .get(self.selected)
-            .context("No PDF citation")?;
+            .context("No local citation")?;
         let root = workspace
             .folder
             .as_ref()
@@ -255,7 +270,7 @@ impl Transcript {
     pub fn selected_label(&self) -> Option<String> {
         self.citations
             .get(self.selected)
-            .map(|c| format!("Open [{}] · page {}", c.number, c.page))
+            .map(|c| format!("Open [{}] · {}", c.number, c.position()))
     }
     pub fn multiple_citations(&self) -> bool {
         self.citations.len() > 1

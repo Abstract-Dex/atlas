@@ -2,6 +2,69 @@ use super::*;
 use crate::local::{Change, Installation, PROVIDERS};
 use uuid::Uuid;
 
+#[test]
+fn text_and_docx_citations_reopen_and_recheck_version() -> Result<()> {
+    use crate::{archive::Transcript, document};
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("docs");
+    std::fs::create_dir(&root)?;
+    let install = Installation::at(dir.path().join("app"))?.0;
+    let session = install
+        .authenticate(true, Zeroizing::new("sample password".into()))?
+        .change(Change::Folder(Some(root.clone())))?
+        .change(Change::Assign("OpenAI", "key-id".into()))?;
+    let ws = &session.workspace;
+    let keys = Keys::from([("OpenAI".into(), Zeroizing::new(vec![1]))]);
+    let cancel = Cancel::default();
+    let docx = document::sample(
+        "http://purl.oclc.org/ooxml/wordprocessingml/main",
+        "<w:p/><w:p><w:r><w:t>INR 800</w:t></w:r></w:p>",
+    )?;
+    for (name, bytes, unit) in [
+        ("report.TXT", b"Client\r\nINR 800".to_vec(), Unit::Line),
+        ("report.docx", docx, Unit::Paragraph),
+    ] {
+        let path = root.join(name);
+        std::fs::write(&path, bytes)?;
+        let source = Source::select(root.clone(), &path, &cancel)?;
+        let request = Request {
+            task: Uuid::new_v4().to_string(),
+            workspace: ws.clone(),
+            question: format!("Check {name}"),
+            context: String::new(),
+            sources: Vec::new(),
+            file: Some(source),
+            page: 1,
+            pin: Some("OpenAI"),
+            classify: false,
+            revision: 0,
+        };
+        let answer = request.execute(keys.clone(), &cancel, |model, _, body| {
+            assert!(body.to_string().contains("[2] INR 800"));
+            let mut value = reply(model);
+            value["choices"][0]["message"]["content"] = json!("Verified [2]");
+            Ok(value)
+        })?;
+        assert_eq!(answer.highlight, Some(1));
+        let result = Transcript::find(ws, name, 0)?;
+        assert!(result.selected_label().unwrap().contains(unit.name()));
+        let (file, _, cited) = result.open(ws, &cancel)?;
+        assert!(
+            unit.preview(&file, cited, &cancel)?
+                .starts_with(&format!("Cited {} 2\nINR 800", unit.name()))
+        );
+        std::fs::write(&path, b"changed")?;
+        assert!(result.open(ws, &cancel).is_err());
+        assert!(unit.read(&file, &cancel).is_err());
+        assert!(
+            request
+                .execute(keys.clone(), &cancel, |_, _, _| panic!("stale source sent"))
+                .is_err()
+        );
+    }
+    Ok(())
+}
+
 fn reply(model: Model) -> Value {
     if model.provider == "Anthropic" {
         json!({"content":[{"text":"Verified [1]"}],"usage":{"input_tokens":20,"output_tokens":5}})

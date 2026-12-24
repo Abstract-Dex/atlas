@@ -8,6 +8,8 @@ The default build opens a native GPUI window. Create a local account and open Pe
 
 Select a folder, approve read access and choose a PDF inside it. Search a page for a phrase to see the highlighted line beside the conversation. Tab and Shift+Tab move between actions, Enter selects, Page Up and Page Down scroll history, and Escape closes the menu or sidebar.
 
+For UTF-8 TXT or DOCX, the sidebar numbers lines or Word body paragraphs. **Ask about document** requests permission to send all extracted text up to 48,000 numbered bytes. The file menu offers **Detach** to return to ordinary chat. Previews support up to 64 KiB of text, with DOCX limited to a 15 MiB archive and 4 MiB body XML. The reader extracts plain text from the main document, including table paragraphs, and skips drawings and deleted runs.
+
 For questions, add an OpenAI, Anthropic or OpenRouter key in Settings. Atlas validates it with that provider before saving. Enter your question, choose **Ask about page**, review the disclosure and choose **Send once**. The provider receives the question and numbered text from the selected page. Auto chooses among the workspace’s assigned starter models. Click the routing control to pin one. Optional Jev routing sends up to 2,000 characters of the question to OpenRouter for classification.
 
 The prototype reserves estimated spend against USD 1 per question and USD 10 per workspace per UTC month. Direct calls use fixed token rates and OpenRouter uses reported cost. An uncertain charge holds its reservation. The desktop currently supports one saved key per provider across workspaces.
@@ -21,7 +23,7 @@ cargo run --locked
 
 Run `scripts/check-desktop.sh` to inspect dependency isolation, then `cargo test --locked` for the desktop suite. In a graphical session with an unlocked Secret Service collection, run `cargo test --locked --test keychain -- --ignored` to check key storage. The preview uses Poppler on demand. Local state lives in `$XDG_DATA_HOME/atlas-desktop` (normally `~/.local/share/atlas-desktop`). The prototype reads local files and leaves existing installations and their data in place.
 
-To find an earlier message, enter a phrase in the composer and choose **Memory → Find draft in chats**. Atlas searches the current workspace locally, including imported messages. **Previous** and **Next** cycle through matches. Use **Next citation** to select a source and **Open** to check the original version and display its page. Native citations highlight the saved line. Private, paused and forgotten turns stay out of search.
+To find an earlier message, enter a phrase in the composer and choose **Memory → Find draft in chats**. Atlas searches the current workspace locally, including imported messages. **Previous message** and **Next message** cycle through matches. Use **Next citation** to select a source and **Open** to check the original version. Native citations reopen the cited PDF line, text line or Word paragraph. Private, paused and forgotten turns stay out of search.
 
 ### Track an installed-cost decision
 

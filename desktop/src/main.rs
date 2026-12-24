@@ -4,6 +4,7 @@ mod ask;
 mod claim_ui;
 mod claims;
 mod decision;
+mod document;
 mod files;
 mod gateway;
 mod legacy;
@@ -94,6 +95,7 @@ enum Action {
     Approve,
     Decline,
     File,
+    Detach,
     Menu,
     Open,
     Reveal,
@@ -324,6 +326,13 @@ impl Desktop {
         };
         let job = cx.background_spawn(async move {
             session.workspace.authorize_read(&root)?;
+            anyhow::ensure!(
+                document::Unit::for_path(&path).is_some()
+                    || path
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf")),
+                "Choose a PDF, DOCX or TXT file"
+            );
             Source::select(root, &path, &worker)
         });
         cx.spawn(async move |this, cx| {
@@ -379,13 +388,8 @@ impl Desktop {
                     .checked(std::io::sink(), &worker)
                     .map(FileAction::Reveal);
             }
-            if source.relative.extension().is_some_and(|ext| ext == "txt") {
-                let (found, text) = files::text(&source.root, &source.relative, &worker)?;
-                anyhow::ensure!(
-                    found.version == source.version,
-                    "File changed. Check again."
-                );
-                return Ok(FileAction::Text(text));
+            if let Some(unit) = document::Unit::for_path(&source.relative) {
+                return Ok(FileAction::Text(unit.preview(&source, cited, &worker)?));
             }
             let page = files::page_at(&source, number, &query, cited, &worker)?;
             let caption = if let Some(i) = page.highlighted {
@@ -527,6 +531,12 @@ impl Desktop {
             }
             Decline => self.pending = None,
             File => self.pick(false, cx),
+            Detach => {
+                self.stop_preview(cx);
+                self.file = None;
+                self.query.clear();
+                self.status = "File detached".into();
+            }
             Menu => self.menu = !self.menu,
             Open => self.load(false, cx),
             Reveal => self.load(true, cx),
@@ -704,7 +714,7 @@ impl Render for Desktop {
             .flex_wrap()
             .child(self.button("Choose folder", Folder, cx));
         if self.folder.is_some() {
-            toolbar = toolbar.child(self.button("Select PDF", File, cx));
+            toolbar = toolbar.child(self.button("Select PDF, TXT or DOCX", File, cx));
         }
         if let Some(file) = &self.file {
             toolbar =
@@ -788,6 +798,8 @@ impl Render for Desktop {
                 body = body.child(routing.child(self.button(
                     if self.pdf_selected() {
                         "Ask about page"
+                    } else if self.file.is_some() {
+                        "Ask about document"
                     } else {
                         "Ask"
                     },
@@ -803,7 +815,11 @@ impl Render for Desktop {
                     request
                         .file
                         .as_ref()
-                        .map(|f| format!(" and page {} of {}", request.page, f.relative.display()))
+                        .map(|f| if document::Unit::for_path(&f.relative).is_some() {
+                            format!(" and all extracted text from {}", f.relative.display())
+                        } else {
+                            format!(" and page {} of {}", request.page, f.relative.display())
+                        })
                         .unwrap_or_default(),
                     request.approved_pool().join(", "),
                     if request.classify {
@@ -846,7 +862,8 @@ impl Render for Desktop {
                 row()
                     .justify_end()
                     .child(self.button("Open in Atlas", Open, cx))
-                    .child(self.button("Show in file manager", Reveal, cx)),
+                    .child(self.button("Show in file manager", Reveal, cx))
+                    .child(self.button("Detach", Detach, cx)),
             );
         }
         if let Some(path) = &self.pending {
@@ -916,7 +933,8 @@ impl Render for Desktop {
                         match self.form {
                             Form::Key(_) => "Save key",
                             Form::Workspace => "Create workspace",
-                            Form::Chat if !self.pdf_selected() => "Ask",
+                            Form::Chat if self.file.is_none() => "Ask",
+                            Form::Chat if !self.pdf_selected() => "Ask about document",
                             _ => "Find",
                         },
                         Submit,
@@ -953,14 +971,6 @@ impl Render for Desktop {
                 );
                 side = side.child(self.button(label, RemoteCopy, cx));
             }
-            if let Some(text) = &self.text_preview {
-                side = side.child(
-                    div()
-                        .id("text-preview")
-                        .overflow_y_scroll()
-                        .child(text.clone()),
-                );
-            }
             if let Some(view) = &self.archive {
                 let text = view.text.clone();
                 let selected = view.selected_label();
@@ -980,6 +990,16 @@ impl Render for Desktop {
                     message = message.max_h(px(145.));
                 }
                 side = side.child(buttons).child(message);
+            }
+            if let Some(text) = &self.text_preview {
+                side = side.child(
+                    div()
+                        .id("text-preview")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(text.clone()),
+                );
             }
             if let Some(p) = &self.preview {
                 side = side
