@@ -103,7 +103,9 @@ pub fn setup(db: &Connection) -> Result<()> {
     CREATE TRIGGER IF NOT EXISTS capture AFTER INSERT ON answers BEGIN
         INSERT INTO turns(task,thread,created,hidden,revision)
         SELECT new.task,thread,new.created,paused OR private,1 FROM memory_state;
-    END;")?;
+    END;
+    INSERT OR IGNORE INTO turns(task,thread,created,hidden,revision)
+        SELECT task,'initial',created,1,1 FROM answers WHERE NOT EXISTS(SELECT 1 FROM turns);")?;
     Ok(())
 }
 
@@ -122,7 +124,7 @@ fn summarize(db: &Connection, thread: &str, time: i64) -> Result<()> {
     })?;
     let mut select = db.prepare(
         "WITH window AS (
-        SELECT t.task, SUM(length(CAST(question AS BLOB))+length(CAST(answer AS BLOB))+64)
+            SELECT t.task, SUM(length(CAST(question AS BLOB))+length(CAST(answer AS BLOB))+64)
             OVER (ORDER BY seq DESC) AS size
         FROM turns t JOIN answers USING(task) WHERE hidden=0 AND covered=0 AND thread=?1
     ) SELECT t.task,t.revision,a.question,a.answer
@@ -135,14 +137,7 @@ fn summarize(db: &Connection, thread: &str, time: i64) -> Result<()> {
     while let Some(row) = rows.next()? {
         let id: String = row.get(0)?;
         let revision: i64 = row.get(1)?;
-        let extract = |v: String| {
-            v.split_inclusive(['.', '?', '!', '\n'])
-                .next()
-                .unwrap_or("")
-                .chars()
-                .take(280)
-                .collect::<String>()
-        };
+        let extract = |v: String| v.chars().take(280).collect::<String>();
         let summary = format!(
             "You: {}\nAtlas: {}",
             extract(row.get(2)?),
@@ -242,10 +237,13 @@ pub fn apply(ws: &Workspace, edit: Edit, time: i64) -> Result<View> {
     };
     if !paused && !private {
         summarize(&tx, &view.thread, time)?;
-        let mut statement=tx.prepare("SELECT t.task,COALESCE(n.content,s.extract,'You: '||question||char(10)||'Atlas: '||answer),
-                COALESCE(pinned,0),n.task IS NOT NULL,t.thread,t.covered
+        let mut statement=tx.prepare("WITH RECURSIVE excluded(id) AS (
+            SELECT task FROM answers WHERE folder IS NOT NULL AND folder IS NOT ?1
+            UNION SELECT dependent FROM provenance JOIN excluded ON source=excluded.id)
+            SELECT t.task,COALESCE(n.content,s.extract,'You: '||question||char(10)||'Atlas: '||answer),
+                COALESCE(pinned,0),n.task IS NOT NULL,t.thread,t.covered,t.created
             FROM turns t JOIN answers a USING(task) LEFT JOIN notes n USING(task) LEFT JOIN segments s USING(task)
-            WHERE (a.folder IS NULL OR a.folder=?1) AND
+            WHERE t.task NOT IN excluded AND
               (n.task IS NOT NULL OR (hidden=0 AND (s.task IS NOT NULL OR covered=0)))
             ORDER BY COALESCE(pinned,0) DESC,seq DESC LIMIT 100")?;
         let mut rows = statement.query([ws.folder.as_ref().and_then(|p| p.to_str())])?;
@@ -266,9 +264,14 @@ pub fn apply(ws: &Workspace, edit: Edit, time: i64) -> Result<View> {
                 view.context
                     .push_str(&format!("Workspace note: {}\n", item.label));
                 notes += 1;
-            } else if same && !covered && size + item.label.len() <= RECENT as usize {
+            } else if !item.note
+                && same
+                && !covered
+                && row.get::<_, i64>(6)? > time - WEEK
+                && size + item.label.len() < RECENT as usize
+            {
                 view.sources.push(item.id.clone());
-                size += item.label.len();
+                size += item.label.len() + 1;
                 recent.push(item.label.clone());
             }
             view.items.push(item);
@@ -281,8 +284,8 @@ pub fn apply(ws: &Workspace, edit: Edit, time: i64) -> Result<View> {
     if let Some(id) = source {
         let original = tx
             .query_row(
-                "SELECT question,answer FROM answers WHERE task=?",
-                [id],
+                "SELECT question,answer FROM answers WHERE task=? AND (folder IS NULL OR folder=?)",
+                params![id, ws.folder.as_ref().and_then(|p| p.to_str())],
                 |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
             )
             .optional()?
@@ -292,15 +295,18 @@ pub fn apply(ws: &Workspace, edit: Edit, time: i64) -> Result<View> {
             ("Original answer".into(), original.1),
         ];
     } else {
-        let mut statement=tx.prepare("SELECT question,answer,trace FROM turns JOIN answers USING(task) WHERE thread=? ORDER BY seq DESC LIMIT 50")?;
+        let mut statement=tx.prepare("SELECT question,answer,trace FROM turns JOIN answers USING(task) WHERE thread=? AND (folder IS NULL OR folder=?) ORDER BY seq DESC LIMIT 50")?;
         let rows = statement
-            .query_map([&view.thread], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
-            })?
+            .query_map(
+                params![view.thread, ws.folder.as_ref().and_then(|p| p.to_str())],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                },
+            )?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         for (question, answer, trace) in rows.into_iter().rev() {
             view.history.push(("You".into(), question));

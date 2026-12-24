@@ -3,6 +3,31 @@ use crate::local::Installation;
 use zeroize::Zeroizing;
 
 const START: i64 = 1_770_000_000;
+#[test]
+fn interrupted_coverage_rolls_back_and_switch_invalidates_worker() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let app = Installation::at(dir.path().join("app"))?.0;
+    let session = app.authenticate(true, Zeroizing::new("sample password".into()))?;
+    let ws = &session.workspace;
+    let mut db = gateway::open(ws)?;
+    add(&db, "p", "Personal matter")?;
+    {
+        let tx = db.transaction()?;
+        summarize(&tx, "initial", START + 3 * WEEK)?;
+        // Dropping this uncommitted job simulates interruption between coverage and commit.
+    }
+    assert_eq!(
+        db.query_row("SELECT covered FROM turns", [], |r| r.get::<_, i64>(0))?,
+        0
+    );
+    let recovered = apply(ws, Edit::Load, START + 3 * WEEK)?;
+    assert_eq!(recovered.items.len(), 1);
+    let work = session.change(crate::local::Change::Create("Work".into()))?;
+    assert!(apply(ws, Edit::Load, START + 3 * WEEK).is_err());
+    let other = apply(&work.workspace, Edit::Load, START + 3 * WEEK)?;
+    assert!(other.recall("Personal matter").0.is_empty());
+    Ok(())
+}
 fn fixture() -> Result<(tempfile::TempDir, Workspace)> {
     let dir = tempfile::tempdir()?;
     let app = Installation::at(dir.path().join("app"))?.0;
@@ -29,7 +54,9 @@ fn exact_cutoff_concurrent_restart_and_suppression() -> Result<()> {
         })
         .collect::<Vec<_>>();
     for job in jobs {
-        assert!(job.join().unwrap()?.context.is_empty());
+        let view = job.join().unwrap()?;
+        assert!(view.context.is_empty());
+        assert!(view.recall("What did we discuss?").0.contains("tentative"));
     }
     let count = || db.query_row("SELECT count(*) FROM segments", [], |r| r.get::<_, i64>(0));
     assert_eq!(count()?, 1);

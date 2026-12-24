@@ -455,7 +455,7 @@ impl Desktop {
             Submit if self.form != Form::Chat => self.submit_form(cx),
             Submit => {
                 if self.file.is_none() {
-                    self.status = "Choose a PDF first".into();
+                    self.prepare_question();
                     cx.notify();
                     return;
                 }
@@ -647,7 +647,7 @@ impl Render for Desktop {
             if self.memory_open && self.form == Form::Chat {
                 body = body.child(self.memory_panel(cx));
             }
-            if self.form == Form::Chat && self.file.is_some() {
+            if self.form == Form::Chat {
                 let mut routing = row().flex_wrap().child(self.button(
                     self.pin.unwrap_or("Auto · Balanced"),
                     Route,
@@ -660,15 +660,26 @@ impl Render for Desktop {
                         cx,
                     ));
                 }
-                body = body.child(routing.child(self.button("Ask about page", Ask, cx)));
+                body = body.child(routing.child(self.button(
+                    if self.file.is_some() {
+                        "Ask about page"
+                    } else {
+                        "Ask"
+                    },
+                    Ask,
+                    cx,
+                )));
             }
             if let Some(request) = &self.request {
                 let mut info = format!(
-                    "{} · Send “{}” and page {} of {} to one of {}? {}",
+                    "{} · Send “{}”{} to one of {}? {}",
                     request.workspace.name,
                     request.question,
-                    request.page,
-                    request.file.relative.display(),
+                    request
+                        .file
+                        .as_ref()
+                        .map(|f| format!(" and page {} of {}", request.page, f.relative.display()))
+                        .unwrap_or_default(),
                     request.approved_pool().join(", "),
                     if request.classify {
                         "OpenRouter Jev also receives up to 2,000 question characters."
@@ -736,6 +747,8 @@ impl Render for Desktop {
         }
         let value = if self.form != Form::Chat {
             self.form_value()
+        } else if self.draft.is_empty() && self.file.is_none() {
+            "Ask Atlas or write a note".into()
         } else if self.draft.is_empty() {
             "Find a phrase on this page".into()
         } else {
@@ -778,6 +791,7 @@ impl Render for Desktop {
                         match self.form {
                             Form::Key(_) => "Save key",
                             Form::Workspace => "Create workspace",
+                            Form::Chat if self.file.is_none() => "Ask",
                             _ => "Find",
                         },
                         Submit,

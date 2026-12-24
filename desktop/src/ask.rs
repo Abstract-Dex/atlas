@@ -3,7 +3,7 @@ use gateway::{Keys, Request};
 
 impl Desktop {
     pub(super) fn prepare_question(&mut self) {
-        let (Some(session), Some(file)) = (&self.session, &self.file) else {
+        let Some(session) = &self.session else {
             return;
         };
         self.request = None;
@@ -15,7 +15,7 @@ impl Desktop {
         let request = Request {
             task: uuid::Uuid::new_v4().to_string(),
             workspace: session.workspace.clone(),
-            file: file.clone(),
+            file: self.file.clone(),
             page: self.page,
             question: self.draft.clone(),
             context,
