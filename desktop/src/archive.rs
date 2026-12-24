@@ -21,6 +21,7 @@ fn cited(content: &str) -> HashSet<i64> {
         .collect()
 }
 
+#[derive(Clone)]
 pub struct Transcript {
     pub text: String,
     workspace: String,
@@ -31,6 +32,7 @@ pub struct Transcript {
     citations: Vec<Citation>,
 }
 
+#[derive(Clone)]
 struct Citation {
     number: i64,
     name: String,
@@ -270,7 +272,7 @@ impl Desktop {
             }
             return;
         }
-        let previous = self.archive.take();
+        let previous = self.archive.clone();
         let search = match action {
             Action::FindChats => Some(self.draft.clone()),
             Action::ArchiveNext | Action::ArchivePrev => {
@@ -278,9 +280,6 @@ impl Desktop {
             }
             _ => None,
         };
-        self.stop_preview(cx);
-        self.file = None;
-        self.query.clear();
         self.busy = true;
         let token = self.cancel.clone();
         let worker = token.clone();
@@ -311,12 +310,16 @@ impl Desktop {
                 s.busy = false;
                 match result {
                     Ok((view, Some((source, page, line)))) => {
+                        s.query.clear();
                         s.file = Some(source);
                         s.page = page;
                         s.archive = view;
                         s.load_at(false, line, cx);
                     }
                     Ok((view, None)) => {
+                        s.stop_preview(cx);
+                        s.file = None;
+                        s.query.clear();
                         let searching = view.as_ref().is_some_and(|v| v.search.is_some());
                         s.archive = view;
                         s.sidebar = true;
