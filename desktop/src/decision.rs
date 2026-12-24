@@ -49,8 +49,12 @@ pub enum Command {
 fn source(db: &Connection) -> Result<Option<String>> {
     Ok(db
         .query_row(
-            "SELECT task FROM turns JOIN memory_state ON turns.thread=memory_state.thread
-        WHERE hidden=0 AND task NOT IN(SELECT task FROM notes) ORDER BY seq DESC LIMIT 1",
+            "WITH RECURSIVE excluded(id) AS (
+                SELECT task FROM answers WHERE folder IS NOT NULL AND folder IS NOT (SELECT folder FROM policy)
+                UNION SELECT dependent FROM provenance JOIN excluded ON source=excluded.id)
+             SELECT task FROM turns JOIN memory_state ON turns.thread=memory_state.thread
+             WHERE hidden=0 AND task NOT IN excluded AND task NOT IN(SELECT task FROM notes)
+             ORDER BY seq DESC LIMIT 1",
             [],
             |r| r.get(0),
         )
