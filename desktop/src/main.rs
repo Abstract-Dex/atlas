@@ -249,7 +249,7 @@ impl Desktop {
     }
 
     fn act(&mut self, action: Action, cx: &mut Context<Self>) {
-        use Action::*;
+        use crate::Action::*;
         self.selected = None;
         match action {
             Folder => self.pick(true, cx),
@@ -398,7 +398,7 @@ fn column() -> Div {
 
 impl Render for Desktop {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        use Action::*;
+        use crate::Action::*;
         self.controls.clear();
         let view = cx.entity();
         let chat = list(self.list.clone(), move |i, _, cx| {
@@ -561,6 +561,30 @@ fn main() {
                             eprintln!("first_frame_ms={}", start.elapsed().as_millis())
                         });
                         app.message("Stream fixture", String::new());
+                        // Exercise the same key handler during streaming. The callback
+                        // measures dispatch to next frame, not physical display latency.
+                        cx.spawn_in(window, async move |_, cx| {
+                            for key in ["pageup", "pagedown", "tab", "shift-tab"]
+                                .into_iter()
+                                .cycle()
+                                .take(80)
+                            {
+                                Timer::after(Duration::from_millis(60)).await;
+                                let event = KeyDownEvent {
+                                    keystroke: Keystroke::parse(key).expect("benchmark key"),
+                                    is_held: false,
+                                };
+                                if cx
+                                    .update(|window, cx| {
+                                        window.dispatch_event(PlatformInput::KeyDown(event), cx)
+                                    })
+                                    .is_err()
+                                {
+                                    break;
+                                }
+                            }
+                        })
+                        .detach();
                         cx.spawn(async move |this, cx| {
                             for _ in 0..250 {
                                 Timer::after(Duration::from_millis(32)).await;
@@ -580,7 +604,7 @@ fn main() {
                         if let Some(path) = path {
                             let job = cx.background_spawn(async move {
                                 Source::select(
-                                    path.parent().unwrap_or_default().to_owned(),
+                                    path.parent().map(PathBuf::from).unwrap_or_default(),
                                     &path,
                                     &Cancel::default(),
                                 )
