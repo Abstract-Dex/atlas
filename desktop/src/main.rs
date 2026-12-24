@@ -1,4 +1,9 @@
+mod account;
 mod files;
+mod local;
+
+use local::{Change, Installation, PROVIDERS, Session};
+use zeroize::{Zeroize, Zeroizing};
 
 use files::{Cancel, Source};
 use gpui::{prelude::*, *};
@@ -15,6 +20,14 @@ const PAPER: u32 = 0xf5f7f7;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
+    Lock,
+    Settings,
+    Switch,
+    NewSpace,
+    RevokeFolder,
+    OpenAI,
+    Anthropic,
+    OpenRouter,
     Folder,
     Approve,
     Decline,
@@ -30,6 +43,15 @@ enum Action {
     Submit,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Form {
+    Chat,
+    Login,
+    Create,
+    Workspace,
+    Key(&'static str),
+}
+
 struct Preview {
     count: u32,
     image: Arc<RenderImage>,
@@ -43,6 +65,12 @@ enum FileAction {
 }
 
 struct Desktop {
+    installation: Option<Arc<Installation>>,
+    session: Option<Session>,
+    form: Form,
+    busy: bool,
+    settings: bool,
+    saved_draft: String,
     focus: FocusHandle,
     controls: Vec<Action>,
     selected: Option<Action>,
@@ -78,16 +106,46 @@ impl Desktop {
                 })
                 .collect()
         } else {
-            vec![("Atlas".into(),"Choose a folder, then select a PDF. Enter a phrase to highlight it on the current page.".into())]
+            Vec::new()
         };
+        if !bench {
+            let job = cx.background_spawn(async { Installation::open() });
+            cx.spawn(async move |this, cx| {
+                let result = job.await;
+                let _ = this.update(cx, |s, cx| {
+                    match result {
+                        Ok((install, exists)) => {
+                            s.installation = Some(install);
+                            s.form = if exists { Form::Login } else { Form::Create };
+                            s.busy = false;
+                            s.status = String::new();
+                        }
+                        Err(e) => s.status = e.to_string(),
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
         Self {
+            installation: None,
+            session: None,
+            busy: !bench,
+            settings: false,
+            form: if bench { Form::Chat } else { Form::Login },
+            saved_draft: String::new(),
             focus,
             controls: vec![],
             selected: None,
             list: ListState::new(history.len(), ListAlignment::Bottom, px(160.)),
             history,
             draft: String::new(),
-            status: "Local PDF search".into(),
+            status: if bench {
+                "Local PDF search"
+            } else {
+                "Opening Atlas…"
+            }
+            .into(),
             folder: None,
             pending: None,
             file: None,
@@ -160,7 +218,13 @@ impl Desktop {
         self.status = "Checking file…".into();
         let token = self.cancel.clone();
         let worker = token.clone();
-        let job = cx.background_spawn(async move { Source::select(root, &path, &worker) });
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        let job = cx.background_spawn(async move {
+            session.workspace.authorize_read(&root)?;
+            Source::select(root, &path, &worker)
+        });
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |s, cx| {
@@ -194,7 +258,14 @@ impl Desktop {
         let number = self.page;
         let query = self.query.clone();
         let start = Instant::now();
+        let session = self.session.clone();
+        let fixture = self.benchmark;
         let job = cx.background_spawn(async move {
+            if let Some(session) = session {
+                session.workspace.authorize_read(&source.root)?;
+            } else {
+                anyhow::ensure!(fixture && !reveal, "Log in to read files");
+            }
             if reveal {
                 return source
                     .checked(std::io::sink(), &worker)
@@ -252,14 +323,54 @@ impl Desktop {
 
     fn act(&mut self, action: Action, cx: &mut Context<Self>) {
         use crate::Action::*;
+        if self.busy && action != Lock {
+            return;
+        }
         self.selected = None;
         match action {
+            Lock => self.lock(cx),
+            Settings => {
+                self.settings = !self.settings;
+                self.close_form();
+            }
+            Switch => {
+                if let Some(s) = &self.session {
+                    let i = s
+                        .spaces
+                        .iter()
+                        .position(|(id, _)| id == &s.workspace.id)
+                        .unwrap_or(0);
+                    self.change(
+                        Change::Switch(s.spaces[(i + 1) % s.spaces.len()].0.clone()),
+                        cx,
+                    );
+                }
+            }
+            NewSpace => self.edit(Form::Workspace),
+            RevokeFolder => self.change(Change::Folder(None), cx),
+            OpenAI | Anthropic | OpenRouter => {
+                let provider = match action {
+                    OpenAI => PROVIDERS[0],
+                    Anthropic => PROVIDERS[1],
+                    _ => PROVIDERS[2],
+                };
+                if let Some(s) = &self.session {
+                    if s.workspace.credentials.iter().any(|(p, _)| p == provider) {
+                        self.change(Change::Revoke(provider), cx);
+                    } else if let Some((_, key)) =
+                        s.workspace.saved.iter().find(|(p, _)| p == provider)
+                    {
+                        self.change(Change::Assign(provider, key.clone()), cx);
+                    } else {
+                        self.edit(Form::Key(provider));
+                    }
+                }
+            }
             Folder => self.pick(true, cx),
             Approve => {
-                self.stop_preview(cx);
-                self.file = None;
-                self.folder = self.pending.take();
-                self.status = "Choose a PDF in this folder".into();
+                if let Some(path) = self.pending.take() {
+                    self.change(Change::Folder(Some(path)), cx);
+                }
             }
             Decline => self.pending = None,
             File => self.pick(false, cx),
@@ -280,6 +391,7 @@ impl Desktop {
             }
             Narrow => self.width = (self.width - 60.).max(380.),
             Wide => self.width = (self.width + 60.).min(620.),
+            Submit if self.form != Form::Chat => self.submit_form(cx),
             Submit => {
                 if self.file.is_none() {
                     self.status = "Choose a PDF first".into();
@@ -296,6 +408,14 @@ impl Desktop {
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
+        if key.modifiers.control && key.key == "l" && self.session.is_some() {
+            self.lock(cx);
+            cx.notify();
+            return;
+        }
+        if self.busy {
+            return;
+        }
         if self.benchmark {
             let start = Instant::now();
             window.on_next_frame(move |_, _| {
@@ -319,7 +439,9 @@ impl Desktop {
             }
             "escape" => {
                 self.selected = None;
-                if self.pending.is_some() {
+                if self.form != Form::Chat {
+                    self.close_form();
+                } else if self.pending.is_some() {
                     self.pending = None;
                 } else if self.menu {
                     self.menu = false;
@@ -420,7 +542,9 @@ impl Render for Desktop {
         })
         .flex_1()
         .min_h_0();
-        let mut toolbar = row().child(self.button("Choose folder", Folder, cx));
+        let mut toolbar = row()
+            .flex_wrap()
+            .child(self.button("Choose folder", Folder, cx));
         if self.folder.is_some() {
             toolbar = toolbar.child(self.button("Select PDF", File, cx));
         }
@@ -428,7 +552,25 @@ impl Render for Desktop {
             toolbar =
                 toolbar.child(self.button(format!("{}  ▾", file.relative.display()), Menu, cx));
         }
-        let mut body = column().flex_1().h_full().p_5().bg(white()).child(
+        let mut body = column().flex_1().h_full().p_5().bg(white());
+        if !self.benchmark && self.session.is_none() {
+            return self.account_view(cx);
+        }
+        if let Some(s) = &self.session {
+            let name = s.workspace.name.clone();
+            let multiple = s.spaces.len() > 1;
+            let mut bar = row()
+                .child(div().text_lg().child(name))
+                .child(self.button("Settings", Settings, cx));
+            if multiple {
+                bar = bar.child(self.button("Switch workspace", Switch, cx));
+            }
+            body = body.child(bar.child(self.button("Lock", Lock, cx)));
+            if self.settings {
+                body = body.child(self.settings_view(cx));
+            }
+        }
+        body = body.child(
             row()
                 .justify_between()
                 .child(div().text_xl().font_weight(FontWeight::BOLD).child("Atlas"))
@@ -449,7 +591,11 @@ impl Render for Desktop {
                     .p_3()
                     .rounded_md()
                     .child(format!(
-                        "Allow read access this session to {}?",
+                        "Allow {} to read {} until revoked?",
+                        self.session
+                            .as_ref()
+                            .map(|s| s.workspace.name.as_str())
+                            .unwrap_or("Atlas"),
                         path.display()
                     ))
                     .child(
@@ -459,7 +605,9 @@ impl Render for Desktop {
                     ),
             );
         }
-        let value = if self.draft.is_empty() {
+        let value = if self.form != Form::Chat {
+            self.form_value()
+        } else if self.draft.is_empty() {
             "Find a phrase on this page".into()
         } else {
             self.draft.clone()
@@ -497,7 +645,15 @@ impl Render for Desktop {
                                 cx.notify();
                             })),
                     )
-                    .child(self.button("Find", Submit, cx)),
+                    .child(self.button(
+                        match self.form {
+                            Form::Key(_) => "Save key",
+                            Form::Workspace => "Create workspace",
+                            _ => "Find",
+                        },
+                        Submit,
+                        cx,
+                    )),
             );
         let mut root = row()
             .size_full()
