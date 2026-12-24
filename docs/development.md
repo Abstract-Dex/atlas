@@ -22,6 +22,6 @@ The default Cargo target is the desktop. For the legacy service use `cargo build
 
 For legacy tests, run `scripts/fetch-models.sh` once from the repository root to download the local models (about 830 MB) into `.models/`. `cargo test -p atlas` runs the integration tests. If a `.env.dev` file sets the variables above, they use those services, creating only `atlas_*` collections and indexes. Otherwise they start their own containers with testcontainers.
 
-SQL is checked at compile time against `.sqlx/`. After changing a query or migration, run `cargo sqlx prepare -- --all-targets` against a migrated database.
+SQL is checked at compile time against `.sqlx/`. After changing a query or migration, run `cargo sqlx prepare -- -p atlas --all-targets` against a migrated database.
 
 The console's CSS is built with the Tailwind standalone CLI: `tailwindcss -i styles/app.css -o assets/app.css`. The Docker image does this for you.
