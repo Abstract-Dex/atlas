@@ -37,6 +37,12 @@ Valid through: 2027-03-01
 
 After a chat answer, select **Keep this decision up to date**, then **Edit choice or criteria**. Adjust the draft, select **Review draft**, inspect the clauses and confirm the baseline. Add a new text file under the confirmed revision folder with the same contractor and scope, a higher revision and e.g. `Installation: INR 45000`. Choose **Check now** or reopen the workspace. The checker reads at most 32 revision files of up to 64 KiB each and reports gaps on ambiguous terms. Reconfirmation drafts stay in the composer.
 
+### Prepare a local claim sheet
+
+Grant a folder containing `policy.txt` with a single line such as `Per receipt: INR 5000` and a `receipts` subfolder. Use one UTF-8 text file per invoice, e.g. `A001 | Client name | INR 800`. Choose **Claims** and **Prepare or resume claim**. Inspect the sheet, policy and individual sources. Duplicate IDs, unsupported files and amounts outside the policy pause the task for correction.
+
+**Approve CSV creation** authorizes the displayed file in the selected workspace folder. Atlas checks the inputs again and refuses overwrites. A late invoice creates a separate proposed revision. **Save as playbook** stores the built-in workflow version and folder after permission review. Each run requires approval to publish a new sheet.
+
 ## Existing service and recovery path
 
 Keep the original installation, volumes and secrets for recovery. Use `cargo build -p atlas --locked` for the service binary. The Compose deployment below also provides the API endpoints used by other applications.

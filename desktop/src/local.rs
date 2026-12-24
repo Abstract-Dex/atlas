@@ -38,7 +38,7 @@ pub struct Workspace {
     pub saved: Vec<(String, String)>,
     unlocked: Cancel,
     active: Cancel,
-    revision: i64,
+    pub(crate) revision: i64,
 }
 
 pub enum Change {
