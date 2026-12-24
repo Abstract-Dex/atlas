@@ -31,7 +31,6 @@ impl Desktop {
                         s.status=if source{"Original transcript · use Memory to return"}else if s.memory.private{"Private chat · excluded from memory"}else{"Ready"}.into();
                     }
                     Err(error)=>{
-                        s.memory=memory::View::default();
                         s.status=format!("Memory unavailable: {error}");
                     }
                 }

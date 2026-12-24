@@ -54,6 +54,9 @@ impl Desktop {
         let folder_changed = self.folder != session.workspace.folder;
         if switched || folder_changed {
             self.stop_preview(cx);
+            self.memory = memory::View::default();
+            self.history.clear();
+            self.list = ListState::new(0, ListAlignment::Bottom, px(160.));
             self.file = None;
             self.query.clear();
         }
@@ -65,9 +68,6 @@ impl Desktop {
             self.classify = false;
             self.draft.zeroize();
             self.settings = false;
-            self.history.clear();
-            self.list = ListState::new(0, ListAlignment::Bottom, px(160.));
-            self.memory = memory::View::default();
             self.memory_open = false;
         }
         if switched || folder_changed {
