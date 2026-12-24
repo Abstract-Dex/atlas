@@ -12,7 +12,7 @@ impl Desktop {
     pub(super) fn pdf_selected(&self) -> bool {
         self.file
             .as_ref()
-            .is_some_and(|f| f.relative.extension().is_none_or(|ext| ext != "txt"))
+            .is_some_and(|f| document::Unit::for_path(&f.relative).is_none())
     }
     pub(super) fn decision_job(&mut self, command: Command, cx: &mut Context<Self>) {
         let Some(session) = self.session.clone() else {

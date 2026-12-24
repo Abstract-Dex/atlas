@@ -19,6 +19,7 @@ chrono = { version = "0.4", default-features = false, features = ["std","serde"]
 gpui = { version = "=0.2.2", default-features = false, features = ["x11", "wayland"] }
 sha2 = "0.10"
 roxmltree = "0.20"
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 tempfile = "3"
 rustix = { version = "1", features = ["fs"] }

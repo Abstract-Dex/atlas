@@ -43,7 +43,7 @@ impl Desktop {
         let request = Request {
             task: uuid::Uuid::new_v4().to_string(),
             workspace: session.workspace.clone(),
-            file: self.file.clone().filter(|_| self.pdf_selected()),
+            file: self.file.clone(),
             page: self.page,
             question: self.draft.clone(),
             context,
