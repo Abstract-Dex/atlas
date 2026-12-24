@@ -113,9 +113,9 @@ fn scan(ws: &Workspace, book: bool, cancel: &Cancel) -> Result<Plan> {
     let mut gaps = Vec::new();
     let names = files::entries(root, Path::new("receipts"), 100)?;
     ensure!(!names.is_empty(), "No receipts found");
-    for name in names {
+    for name in &names {
         grant(ws)?;
-        let read = files::text(root, &name, cancel);
+        let read = files::text(root, name, cancel);
         let (file, text) = match read {
             Ok(data) => data,
             Err(_) => {
@@ -140,6 +140,10 @@ fn scan(ws: &Workspace, book: bool, cancel: &Cancel) -> Result<Plan> {
             Err(error) => gaps.push(format!("{} · {error}", name.display())),
         }
     }
+    ensure!(
+        files::entries(root, Path::new("receipts"), 100)? == names,
+        "Receipts changed during review"
+    );
     let mut sheet = String::from("Invoice,Client,INR\n");
     let mut total = 0u64;
     for (id, (client, amount)) in rows {
@@ -242,6 +246,11 @@ pub fn resolve(ws: &Workspace, mut plan: Plan, approve: bool, cancel: &Cancel) -
     let result = files::save_new(&plan.root, &plan.output, plan.sheet.as_bytes(), || {
         cancel.check()?;
         grant(ws)?;
+        let verified = scan(ws, plan.playbook, cancel)?;
+        ensure!(
+            verified.operation == plan.operation && verified.gaps.is_empty(),
+            "Review the new receipts before saving"
+        );
         Ok(())
     });
     match result {
