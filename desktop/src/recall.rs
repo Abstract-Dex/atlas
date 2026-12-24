@@ -21,6 +21,9 @@ impl Desktop {
                 match result{
                     Ok(mut view)=>{
                         if clear_draft{s.draft.zeroize();}
+                        if s.memory.thread==view.thread && !source {
+                            view.history.extend(s.history.drain(..).filter(|(speaker,_)|matches!(speaker.as_str(),"PDF find"|"PDF match")));
+                        }
                         s.history=std::mem::take(&mut view.history);
                         s.list=ListState::new(s.history.len(),ListAlignment::Bottom,px(160.));
                         if s.history.is_empty(){

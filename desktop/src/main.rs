@@ -346,7 +346,7 @@ impl Desktop {
                         }
                         s.status = format!("Page {number}");
                         if !s.query.is_empty() {
-                            s.message("Atlas", format!("Page {number} · {}", preview.caption));
+                            s.message("PDF match", format!("Page {number} · {}", preview.caption));
                         }
                         s.preview = Some(preview);
                     }
@@ -463,7 +463,7 @@ impl Desktop {
                     return;
                 }
                 self.query = std::mem::take(&mut self.draft);
-                self.message("You", self.query.clone());
+                self.message("PDF find", self.query.clone());
                 self.load(false, cx);
             }
         }
