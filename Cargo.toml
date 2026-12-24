@@ -1,6 +1,12 @@
 [workspace]
 members = ["desktop"]
 default-members = ["desktop"]
+exclude = ["desktop/xattr-compat"]
+
+# GPUI's zed-async-tar still requests xattr 0.2, which uses ENOATTR
+# removed from Linux libc bindings in 0.2.190. It only needs xattr::set.
+[patch.crates-io]
+xattr = { path = "desktop/xattr-compat" }
 
 [package]
 name = "atlas"
