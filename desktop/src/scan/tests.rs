@@ -28,6 +28,11 @@ fn resume_after_unlock_and_clear_when_permission_changes() -> Result<()> {
     let private = tmp.path().join("other.txt");
     fs::write(&private, "Budget ₹100")?;
     symlink(&private, root.join("outside.txt"))?;
+    use std::os::unix::ffi::OsStrExt;
+    fs::write(
+        root.join(std::ffi::OsStr::from_bytes(b"\xff.txt")),
+        "Budget",
+    )?;
     fs::write(root.join("photo.png"), "Budget")?;
     fs::write(root.join("bad.txt"), [255])?;
     let login = |create| {
@@ -49,11 +54,11 @@ fn resume_after_unlock_and_clear_when_permission_changes() -> Result<()> {
     let mut job = open(session.workspace.clone(), None)?;
     let report = finish(&mut job)?;
     assert_eq!(report.options.len(), 40);
-    assert_eq!(report.gaps.len(), 3);
+    assert_eq!(report.gaps.len(), 4);
     assert!(
         report
             .summary
-            .contains("40 checked · 1 skipped · 2 failed · 0 queued")
+            .contains("40 checked · 2 skipped · 2 failed · 0 queued")
     );
     assert_eq!(report.options[0].2, Some(1));
     let first = &report.options[0].0;

@@ -160,6 +160,16 @@ pub struct Line {
 }
 
 pub fn entries(root: &Path, sub: &Path, limit: usize) -> Result<Vec<PathBuf>> {
+    let names = raw_entries(root, sub, limit)?;
+    ensure!(
+        names.iter().all(|name| name.to_str().is_some()),
+        "Invalid UTF-8 filename"
+    );
+    Ok(names)
+}
+
+pub fn raw_entries(root: &Path, sub: &Path, limit: usize) -> Result<Vec<PathBuf>> {
+    use std::os::unix::ffi::OsStrExt;
     let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
     let base = openat2(
         rustix::fs::CWD,
@@ -178,12 +188,12 @@ pub fn entries(root: &Path, sub: &Path, limit: usize) -> Result<Vec<PathBuf>> {
     let mut names = Vec::new();
     for entry in rustix::fs::Dir::new(dir)? {
         let entry = entry?;
-        let name = entry.file_name().to_str()?;
-        if matches!(name, "." | "..") {
+        let name = entry.file_name().to_bytes();
+        if matches!(name, b"." | b"..") {
             continue;
         }
         ensure!(names.len() < limit, "Too many files to verify");
-        names.push(sub.join(name));
+        names.push(sub.join(std::ffi::OsStr::from_bytes(name)));
     }
     names.sort();
     Ok(names)

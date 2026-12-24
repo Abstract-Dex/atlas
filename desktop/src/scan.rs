@@ -72,8 +72,8 @@ impl Filter {
     fn inspect(&self, root: &Path, path: &Path, cancel: &Cancel) -> Result<Outcome> {
         let metadata = files::metadata(root, path)?;
         if metadata.is_dir() {
-            let children = files::entries(root, path, 4096)
-                .context("Cannot list directory (limit 4,096 entries, UTF-8 names only)")?;
+            let children = files::raw_entries(root, path, 4096)
+                .context("Cannot list directory (limit 4,096 entries)")?;
             return Ok(Outcome::Directory(children));
         }
         let unit = Unit::for_path(path);
@@ -235,7 +235,11 @@ impl Scan {
                         let mut add = tx.prepare("INSERT INTO candidates(path) VALUES(?)")?;
                         for child in entries {
                             cancel.check()?;
-                            add.execute([child.to_str().context("Unsupported filename")?])?;
+                            if let Some(name) = child.to_str() {
+                                add.execute([name])?;
+                            } else {
+                                tx.execute("INSERT INTO candidates(path,state,reason) VALUES(?,'skipped','Non-UTF-8 filename')",[child.as_os_str().as_encoded_bytes()])?;
+                            }
                         }
                     }
                 }
@@ -285,7 +289,8 @@ impl Scan {
         let mut gaps = Vec::new();
         if pending == 0 {
             let mut statement = tx.prepare(
-                "SELECT path,reason,version,position FROM candidates
+                "SELECT CASE WHEN typeof(path)='blob' THEN 'Path bytes ' || hex(path) ELSE path END,
+                        reason,version,position FROM candidates
                  WHERE position IS NOT NULL OR reason IS NOT NULL ORDER BY path",
             )?;
             let mut rows = statement.query([])?;
