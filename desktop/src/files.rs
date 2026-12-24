@@ -108,7 +108,8 @@ pub fn save_new(
     bytes: &[u8],
     authorize: impl Fn() -> Result<()>,
 ) -> Result<()> {
-    use rustix::fs::{AtFlags, RenameFlags, renameat_with, unlinkat};
+    use rustix::fs::{AtFlags, linkat};
+    use std::os::fd::AsRawFd;
     ensure!(
         Path::new(name).file_name().is_some_and(|n| n == name),
         "Choose a single file name"
@@ -121,27 +122,27 @@ pub fn save_new(
         Mode::empty(),
         ResolveFlags::NO_SYMLINKS,
     )?);
-    let temp = format!(".atlas-{}", uuid::Uuid::new_v4());
     let mut out = File::from(openat2(
         &dir,
-        temp.as_str(),
-        OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
+        ".",
+        OFlags::WRONLY | OFlags::TMPFILE | OFlags::CLOEXEC,
         Mode::from_bits_truncate(0o600),
         ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
     )?);
-    let publish = (|| {
-        out.write_all(bytes)?;
-        out.sync_all()?;
-        authorize()?;
-        renameat_with(&dir, temp.as_str(), &dir, name, RenameFlags::NOREPLACE)
-            .context("Cannot create output. Check for an existing file.")?;
-        dir.sync_all()?;
-        Ok(())
-    })();
-    if publish.is_err() {
-        let _ = unlinkat(&dir, temp.as_str(), AtFlags::empty());
-    }
-    publish
+    out.write_all(bytes)?;
+    out.sync_all()?;
+    authorize()?;
+    // Publish the inode we wrote directly, without a replaceable staging name.
+    linkat(
+        rustix::fs::CWD,
+        format!("/proc/self/fd/{}", out.as_raw_fd()),
+        &dir,
+        name,
+        AtFlags::SYMLINK_FOLLOW,
+    )
+    .context("Cannot create output. Check for an existing file.")?;
+    dir.sync_all()?;
+    Ok(())
 }
 
 pub struct Line {
