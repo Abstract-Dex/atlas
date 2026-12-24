@@ -219,10 +219,6 @@ fn citations(answer: &str, lines: &[files::Line]) -> Result<Vec<usize>> {
             refs.push(n - 1);
         }
     }
-    ensure!(
-        !refs.is_empty(),
-        "No verifiable line citation returned. Try a narrower question."
-    );
     Ok(refs)
 }
 
@@ -355,7 +351,15 @@ impl Request {
             .iter()
             .map(|i| json!({"line":i+1,"bounds":page.lines[*i].bounds}))
             .collect();
-        let highlight = page.lines[indices[0]].text.clone();
+        let highlight = indices
+            .first()
+            .map(|i| page.lines[*i].text.clone())
+            .unwrap_or_default();
+        let text = if indices.is_empty() {
+            format!("No cited evidence · {text}")
+        } else {
+            text
+        };
         self.check(cancel)?;
         let (total, pending): (i64, i64) = db.query_row(
             "SELECT SUM(actual),SUM(actual IS NULL) FROM usage WHERE task=?",

@@ -12,6 +12,7 @@ fn reply(model: Model) -> Value {
 
 #[test]
 fn one_key_mixed_pin_fallback_and_caps() -> Result<()> {
+    assert!(citations("No answer on the page.", &[])?.is_empty());
     let dir = tempfile::tempdir()?;
     let docs = dir.path().join("papers");
     std::fs::create_dir(&docs)?;
