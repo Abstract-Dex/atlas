@@ -22,7 +22,13 @@ impl Desktop {
                     Ok(mut view)=>{
                         if clear_draft{s.draft.zeroize();}
                         if s.memory.thread==view.thread && !source {
-                            view.history.extend(s.history.drain(..).filter(|(speaker,_)|matches!(speaker.as_str(),"PDF find"|"PDF match")));
+                            // Anchor local searches to the number of subsequent saved messages.
+                            for (after,entry) in s.history.drain(..).rev().enumerate(){
+                                if matches!(entry.0.as_str(),"PDF find"|"PDF match"){
+                                    let position=view.history.len().saturating_sub(after);
+                                    view.history.insert(position,entry);
+                                }
+                            }
                         }
                         s.history=std::mem::take(&mut view.history);
                         s.list=ListState::new(s.history.len(),ListAlignment::Bottom,px(160.));
