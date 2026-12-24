@@ -74,7 +74,14 @@ impl Desktop {
         let Some(session) = self.session.clone() else {
             return;
         };
-        if matches!(change, Change::Assign(..) | Change::Revoke(_)) {
+        let retired = match &change {
+            Change::Replace(_, old, _) => Some(old.clone()),
+            _ => None,
+        };
+        if matches!(
+            change,
+            Change::Assign(..) | Change::Replace(..) | Change::Revoke(_)
+        ) {
             self.cancel.stop();
             self.cancel = Cancel::default();
             self.sidebar = self.preview.is_some();
@@ -92,7 +99,12 @@ impl Desktop {
                     return;
                 }
                 match result {
-                    Ok(session) => s.accept(session, cx),
+                    Ok(session) => {
+                        if let Some(old) = retired {
+                            cx.delete_credentials(&old).detach();
+                        }
+                        s.accept(session, cx)
+                    }
                     Err(error) => {
                         if s.session
                             .as_ref()
@@ -147,9 +159,7 @@ impl Desktop {
                         .find(|(p, _)| p == provider)
                         .map(|(_, key)| key.clone())
                 });
-                let replacing = existing.is_some();
-                let reference = existing
-                    .unwrap_or_else(|| format!("atlas://credentials/{}", uuid::Uuid::new_v4()));
+                let reference = format!("atlas://credentials/{}", uuid::Uuid::new_v4());
                 let validation = cx.background_spawn(async move {
                     gateway::validate(provider, input.trim())?;
                     anyhow::Ok(input)
@@ -183,13 +193,17 @@ impl Desktop {
                     let result = save.await;
                     let _ = this.update(cx, |s, cx| {
                         if generation.check().is_err() {
-                            if result.is_ok() && !replacing {
+                            if result.is_ok() {
                                 cx.delete_credentials(&reference).detach();
                             }
                             return;
                         }
                         if result.is_ok() {
-                            s.change(Change::Assign(provider, reference), cx);
+                            let change = match existing {
+                                Some(old) => Change::Replace(provider, old, reference),
+                                None => Change::Assign(provider, reference),
+                            };
+                            s.change(change, cx);
                         } else {
                             s.busy = false;
                             s.status =

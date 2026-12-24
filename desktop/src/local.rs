@@ -46,6 +46,7 @@ pub enum Change {
     Switch(String),
     Folder(Option<PathBuf>),
     Assign(&'static str, String),
+    Replace(&'static str, String, String),
     Revoke(&'static str),
 }
 
@@ -160,14 +161,22 @@ impl Installation {
             store.query_row("SELECT folder,revision FROM policy", [], |r| {
                 Ok((r.get(0)?, r.get(1)?))
             })?;
+        // A workspace grants access by provider. Resolve its current key only at unlock.
+        let saved = pairs(&db, "SELECT provider,reference FROM keys")?;
+        let grants = pairs(&store, "SELECT provider,reference FROM credentials")?;
+        let credentials = saved
+            .iter()
+            .filter(|(provider, _)| grants.iter().any(|(p, _)| p == provider))
+            .cloned()
+            .collect();
         let workspace = Workspace {
             id,
             name,
             path,
             folder: folder.map(PathBuf::from),
             revision,
-            credentials: pairs(&store, "SELECT provider,reference FROM credentials")?,
-            saved: pairs(&db, "SELECT provider,reference FROM keys")?,
+            credentials,
+            saved,
             unlocked: unlocked.clone(),
             active: Cancel::default(),
         };
@@ -257,6 +266,16 @@ impl Session {
                             params![provider, reference],
                         )?;
                     }
+                    Change::Replace(provider, old, new) => {
+                        ensure!(
+                            tx.execute(
+                                "UPDATE keys SET reference=? WHERE provider=? AND reference=?
+                            AND EXISTS(SELECT 1 FROM ws.credentials WHERE provider=?)",
+                                params![new, provider, old, provider]
+                            )? == 1,
+                            "Key assignment changed"
+                        );
+                    }
                     Change::Revoke(provider) => {
                         tx.execute("DELETE FROM ws.credentials WHERE provider=?", [provider])?;
                     }
@@ -328,7 +347,17 @@ mod tests {
             assert!(second.workspace.credentials.is_empty());
             assert!(second.workspace.authorize_read(&docs).is_err());
             assert!(personal.workspace.authorize_read(&docs).is_err());
-            let back = second.change(Change::Switch(personal.workspace.id.clone()))?;
+            let second = second.change(Change::Assign("OpenAI", "reference".into()))?;
+            let rotate = || Change::Replace("OpenAI", "reference".into(), "staged".into());
+            second.lock();
+            assert!(second.change(rotate()).is_err());
+            let second = install.authenticate(false, password())?;
+            assert_eq!(second.workspace.credentials[0].1, "reference");
+            let back = second
+                .change(rotate())?
+                .change(Change::Revoke("OpenAI"))?
+                .change(Change::Switch(personal.workspace.id.clone()))?;
+            assert_eq!(back.workspace.credentials[0].1, "staged");
             back.workspace.authorize_read(&docs)?;
             let revoked = back
                 .change(Change::Folder(None))?
