@@ -86,13 +86,13 @@ fn receipt(text: &str) -> Result<(String, String, u64)> {
         fields.len() == 3,
         "Expected invoice ID | client | INR amount"
     );
-    for field in &fields[..2] {
+    for (index, field) in fields[..2].iter().enumerate() {
         ensure!(
             field.starts_with(char::is_alphanumeric)
                 && field.len() <= 80
-                && field
-                    .chars()
-                    .all(|c| c.is_alphanumeric() || " -_".contains(c)),
+                && field.chars().all(|c| c.is_alphanumeric()
+                    || " -_".contains(c)
+                    || (index == 1 && "’',.&".contains(c))),
             "Check invoice ID and client"
         );
     }
@@ -147,7 +147,11 @@ fn scan(ws: &Workspace, book: bool, cancel: &Cancel) -> Result<Plan> {
     let mut sheet = String::from("Invoice,Client,INR\n");
     let mut total = 0u64;
     for (id, (client, amount)) in rows {
-        sheet.push_str(&format!("{id},{client},{amount}\n"));
+        if client.contains(',') {
+            sheet.push_str(&format!("{id},\"{client}\",{amount}\n"));
+        } else {
+            sheet.push_str(&format!("{id},{client},{amount}\n"));
+        }
         total += amount;
     }
     sheet.push_str(&format!("Total,,{total}\n"));

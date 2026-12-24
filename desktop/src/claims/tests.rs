@@ -25,11 +25,12 @@ fn refusal_late_invoice_and_recovery() -> Result<()> {
     assert!(resolve(ws, first, true, &cancel).is_err());
     save_book(ws)?;
     let old = prepare(ws, true, &cancel)?;
-    fs::write(receipts.join("b.txt"), "B1 | Client | INR 600")?;
+    fs::write(receipts.join("b.txt"), "B1 | O’Connor, Inc. | INR 600")?;
     assert!(resolve(ws, old, true, &cancel).is_err());
     let updated = prepare(ws, true, &cancel)?;
     let output = root.join(&updated.output);
     assert!(updated.sheet.contains("Total,,1400"));
+    assert!(updated.sheet.contains("\"O’Connor, Inc.\""));
     resolve(ws, updated.clone(), true, &cancel)?;
     assert_eq!(fs::read_to_string(&output)?, updated.sheet);
     open(ws)?.execute("UPDATE claim_tasks SET state='running'", [])?;
