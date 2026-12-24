@@ -4,6 +4,19 @@ use zeroize::Zeroizing;
 
 const START: i64 = 1_770_000_000;
 #[test]
+fn revoked_folder_blocks_derived_transcripts() -> Result<()> {
+    let (_dir, ws) = fixture()?;
+    let db = gateway::open(&ws)?;
+    add(&db, "pdf", "original")?;
+    add(&db, "followup", "quotation")?;
+    db.execute("UPDATE answers SET folder='/old' WHERE task='pdf'", [])?;
+    db.execute("INSERT INTO provenance VALUES('pdf','followup')", [])?;
+    let view = apply(&ws, Edit::Load, START)?;
+    assert!(view.history.is_empty() && view.items.is_empty());
+    assert!(apply(&ws, Edit::Source("followup".into()), START).is_err());
+    Ok(())
+}
+#[test]
 fn interrupted_coverage_rolls_back_and_switch_invalidates_worker() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let app = Installation::at(dir.path().join("app"))?.0;

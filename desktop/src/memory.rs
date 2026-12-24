@@ -235,18 +235,21 @@ pub fn apply(ws: &Workspace, edit: Edit, time: i64) -> Result<View> {
         revision,
         ..Default::default()
     };
+    tx.execute_batch("CREATE TEMP VIEW permitted AS
+        WITH RECURSIVE excluded(id) AS (
+            SELECT task FROM answers WHERE folder IS NOT NULL AND folder IS NOT (SELECT folder FROM policy)
+            UNION SELECT dependent FROM provenance JOIN excluded ON source=excluded.id)
+        SELECT * FROM answers WHERE task NOT IN excluded;")?;
     if !paused && !private {
         summarize(&tx, &view.thread, time)?;
-        let mut statement=tx.prepare("WITH RECURSIVE excluded(id) AS (
-            SELECT task FROM answers WHERE folder IS NOT NULL AND folder IS NOT ?1
-            UNION SELECT dependent FROM provenance JOIN excluded ON source=excluded.id)
+        let mut statement=tx.prepare("
             SELECT t.task,COALESCE(n.content,s.extract,'You: '||question||char(10)||'Atlas: '||answer),
                 COALESCE(pinned,0),n.task IS NOT NULL,t.thread,t.covered,t.created
-            FROM turns t JOIN answers a USING(task) LEFT JOIN notes n USING(task) LEFT JOIN segments s USING(task)
-            WHERE t.task NOT IN excluded AND
+            FROM turns t JOIN permitted a USING(task) LEFT JOIN notes n USING(task) LEFT JOIN segments s USING(task)
+            WHERE
               (n.task IS NOT NULL OR (hidden=0 AND (s.task IS NOT NULL OR covered=0)))
             ORDER BY COALESCE(pinned,0) DESC,seq DESC LIMIT 100")?;
-        let mut rows = statement.query([ws.folder.as_ref().and_then(|p| p.to_str())])?;
+        let mut rows = statement.query([])?;
         let mut notes = 0;
         let mut recent = Vec::new();
         let mut size = 0;
@@ -284,8 +287,8 @@ pub fn apply(ws: &Workspace, edit: Edit, time: i64) -> Result<View> {
     if let Some(id) = source {
         let original = tx
             .query_row(
-                "SELECT question,answer FROM answers WHERE task=? AND (folder IS NULL OR folder=?)",
-                params![id, ws.folder.as_ref().and_then(|p| p.to_str())],
+                "SELECT question,answer FROM permitted WHERE task=?",
+                [id],
                 |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
             )
             .optional()?
@@ -295,18 +298,15 @@ pub fn apply(ws: &Workspace, edit: Edit, time: i64) -> Result<View> {
             ("Original answer".into(), original.1),
         ];
     } else {
-        let mut statement=tx.prepare("SELECT question,answer,trace FROM turns JOIN answers USING(task) WHERE thread=? AND (folder IS NULL OR folder=?) ORDER BY seq DESC LIMIT 50")?;
+        let mut statement=tx.prepare("SELECT question,answer,trace FROM turns JOIN permitted USING(task) WHERE thread=? ORDER BY seq DESC LIMIT 50")?;
         let rows = statement
-            .query_map(
-                params![view.thread, ws.folder.as_ref().and_then(|p| p.to_str())],
-                |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
-                    ))
-                },
-            )?
+            .query_map([&view.thread], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         for (question, answer, trace) in rows.into_iter().rev() {
             view.history.push(("You".into(), question));
