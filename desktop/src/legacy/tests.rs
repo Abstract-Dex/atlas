@@ -25,7 +25,9 @@ fn verified_import_retry_restart_and_cited_page() -> Result<()> {
         "documents":[{"id":document,"workspace_id":workspace,"storage_key":key,
             "size_bytes":pdf.len(),"sha256":format!("{:x}",Sha256::digest(pdf))}],
         "conversations":[{"id":thread,"workspace_id":workspace,"summary":"Thread only","title":"Contract"}],
-        "messages":[{"id":turn,"conversation_id":thread,"workspace_id":workspace,"role":"assistant","content":"See [2, 3]"}],
+        "messages":[{"id":turn,"conversation_id":thread,"workspace_id":workspace,"role":"assistant","content":"See [2, 3]"},
+            {"id":Uuid::new_v4().to_string(),"conversation_id":thread,"workspace_id":workspace,
+             "role":"assistant","content":"","status":"failed","error":"Provider unavailable"}],
         "evidence":[{"turn_id":turn,"workspace_id":workspace,"document_id":document,"number":1,"page":2},
             {"turn_id":turn,"workspace_id":workspace,"document_id":document,"number":2,"page":1},
             {"turn_id":turn,"workspace_id":workspace,"number":3,"kind":"web"}],
@@ -65,6 +67,11 @@ fn verified_import_retry_restart_and_cited_page() -> Result<()> {
     let imported = personal.change(Change::Switch(id))?;
     assert!(imported.workspace.credentials.is_empty());
     let view = Transcript::read(&imported.workspace, 0)?;
+    assert!(
+        Transcript::read(&imported.workspace, 1)?
+            .text
+            .contains("failed · Provider unavailable")
+    );
     assert!(view.text.contains("See [2, 3]"));
     assert!(!view.text.contains("[1]"));
     assert!(view.text.contains("[3] No local page"));

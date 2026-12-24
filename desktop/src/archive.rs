@@ -54,7 +54,19 @@ impl Transcript {
             )
             .optional()?
             .unwrap_or(thread);
+        let (status, error): (String, Option<String>) = db.query_row(
+            "SELECT coalesce(value->>'status','done'),value->>'error'
+             FROM legacy_manifest,json_each(snapshot,'$.messages') WHERE key=?",
+            [index],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
         let mut text = format!("{title} · {role} · {} of {count}\n\n{content}\n", index + 1);
+        if status != "done" {
+            text.push_str(&format!(
+                "\n{status} · {}",
+                error.as_deref().unwrap_or("Incomplete at export")
+            ));
+        }
         let mut citations = Vec::new();
         let markers = cited(&content);
         let mut query = db.prepare(
