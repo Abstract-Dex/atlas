@@ -35,7 +35,7 @@ pub struct Source {
     pub version: [u8; 32],
 }
 
-fn open(root: &Path, name: &Path) -> Result<File> {
+pub(crate) fn open(root: &Path, name: &Path) -> Result<File> {
     let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK;
     ensure!(
         root.is_absolute() && name.is_relative(),

@@ -1,10 +1,12 @@
 mod account;
+mod archive;
 mod ask;
 mod claim_ui;
 mod claims;
 mod decision;
 mod files;
 mod gateway;
+mod legacy;
 mod local;
 mod memory;
 mod quotes;
@@ -30,6 +32,10 @@ const PAPER: u32 = 0xf5f7f7;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
+    Archive,
+    ArchiveNext,
+    ArchivePrev,
+    ArchivePage,
     RemotePreview,
     RemoteCopy,
     Claims,
@@ -120,6 +126,7 @@ enum FileAction {
 }
 
 struct Desktop {
+    archive: Option<archive::Transcript>,
     remote: Option<remote::Document>,
     claim: Option<claims::Plan>,
     claim_index: usize,
@@ -201,6 +208,7 @@ impl Desktop {
         Self {
             memory: memory::View::default(),
             remote: None,
+            archive: None,
             claim: None,
             claim_index: 0,
             claim_open: false,
@@ -258,6 +266,7 @@ impl Desktop {
     }
 
     fn stop_preview(&mut self, cx: &mut Context<Self>) {
+        self.archive = None;
         self.remote = None;
         self.text_preview = None;
         self.request = None;
@@ -433,6 +442,7 @@ impl Desktop {
         }
         self.selected = None;
         match action {
+            Archive | ArchiveNext | ArchivePrev | ArchivePage => self.archive_action(action, cx),
             RemotePreview | RemoteCopy => self.remote_action(action == RemoteCopy, cx),
             Claims | ClaimScan | ClaimApprove | ClaimRefuse | ClaimNext | ClaimOpen
             | BookReview | BookSave | BookRun => self.claim_action(action, cx),
@@ -746,7 +756,8 @@ impl Render for Desktop {
                             .child(format!(
                                 "SSH atlas-{id} · enter document ID and position in draft"
                             ))
-                            .child(self.button("Preview remote", RemotePreview, cx)),
+                            .child(self.button("Preview remote", RemotePreview, cx))
+                            .child(self.button("Imported chats", Archive, cx)),
                     );
                 }
             }
@@ -942,6 +953,20 @@ impl Render for Desktop {
                         .child(text.clone()),
                 );
             }
+            if let Some(view) = &self.archive {
+                let text = view.text.clone();
+                let has_pdf = view.has_pdf();
+                let mut buttons = row()
+                    .flex_wrap()
+                    .child(self.button("Previous", ArchivePrev, cx))
+                    .child(self.button("Next", ArchiveNext, cx));
+                if has_pdf {
+                    buttons = buttons.child(self.button("Open first cited PDF", ArchivePage, cx));
+                }
+                side = side
+                    .child(buttons)
+                    .child(div().id("archive").overflow_y_scroll().child(text));
+            }
             if let Some(p) = &self.preview {
                 side = side
                     .child(
@@ -964,6 +989,17 @@ impl Render for Desktop {
 }
 
 fn main() {
+    let arguments: Vec<_> = std::env::args().skip(1).collect();
+    if arguments
+        .first()
+        .is_some_and(|cmd| cmd.ends_with("-legacy"))
+    {
+        if let Err(error) = legacy::run(&arguments) {
+            eprintln!("{error:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let start = Instant::now();
     let mut args = std::env::args().skip(1);
     let bench = args.next().as_deref() == Some("--benchmark");

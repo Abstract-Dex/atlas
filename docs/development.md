@@ -10,6 +10,8 @@ An Ubuntu 22.04 x86-64 VM with two vCPUs, 7.7 GiB RAM and X11 Mesa llvmpipe reco
 
 The dev desktop binary occupied 82 MiB with debug symbols disabled. The service binary occupied 307 MiB with application debug symbols plus 777 MiB of local models. The original service build reached a libstdc++ link failure at 9m04s on this image and needed a newer C++ runtime for ONNX. The existing routing fixture charges USD 0.000002 for Jev and USD 0.00042 per scripted completion (12 input, 4 output tokens). Live provider spend depends on the selected routes and usage.
 
+The packaged prototype on that VM reached its first benchmark frame in 251 ms and opened page 999 in 701 ms with a fresh data directory. It sampled 15.28 ms p95 over 80 synthetic events, 138,088 KiB idle RSS, 161,284 KiB peak RSS, 0.7% of one core idle and zero listening sockets. The archive was about 21 MiB. The stripped development executable was about 95 MiB. A clean native build took 6m17s and an unchanged rebuild took 1.33s. For 20 prompt and five output tokens, desktop fixture charges are USD 0.000016 on direct OpenAI, USD 0.000045 on direct Anthropic and USD 0.000100 on OpenRouter, plus USD 0.000002 for the scripted Jev response when used. These are fixture calculations. Local excerpts, decisions and receipt checks make zero paid calls.
+
 ## Service development
 
 The default Cargo target is the desktop. For the legacy service use `cargo build -p atlas` and `cargo test -p atlas`. Every service location can be overridden with an `ATLAS_*` variable, so `cargo run -p atlas -- serve` and the tests can use services that are already running:
