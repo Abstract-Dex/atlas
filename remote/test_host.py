@@ -6,10 +6,19 @@ from tempfile import TemporaryDirectory
 import unittest
 import zipfile
 
-from host import serve
+from host import paragraph, serve
 
 
 class PreviewTest(unittest.TestCase):
+    def test_strict(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as doc:
+            doc.writestr("word/document.xml", (
+                '<w:document xmlns:w="http://purl.oclc.org/ooxml/wordprocessingml/main">'
+                '<w:p><w:r><w:t>Total</w:t></w:r></w:p></w:document>'
+            ))
+        self.assertEqual(paragraph(buffer.getvalue(), 1), b"Total")
+
     def test_preview_copy_and_revoke(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)

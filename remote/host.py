@@ -27,7 +27,11 @@ def paragraph(data, number):
         xml = archive.read(info)
     require(b"<!DOCTYPE" not in xml and b"\0" not in xml)
     doc = ET.fromstring(xml)
-    word = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    word = doc.tag.removesuffix("document")
+    require(word in (
+        "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}",
+        "{http://purl.oclc.org/ooxml/wordprocessingml/main}",
+    ))
     for index, node in enumerate(doc.iter(word + "p"), 1):
         if index == number:
             return "".join(n.text or "" for n in node.iter(word + "t")).encode()
