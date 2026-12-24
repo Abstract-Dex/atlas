@@ -287,10 +287,9 @@ impl Desktop {
         let job = cx.background_spawn(async move {
             let workspace = session.workspace;
             if action == Action::ArchivePage {
-                let page = previous
-                    .context("Choose a message")?
-                    .open(&workspace, &worker)?;
-                return Ok::<_, anyhow::Error>((None, Some(page)));
+                let view = previous.context("Choose a message")?;
+                let page = view.open(&workspace, &worker)?;
+                return Ok::<_, anyhow::Error>((Some(view), Some(page)));
             }
             let index = match action {
                 Action::ArchiveNext => previous.map_or(0, |v| v.index + 1),
@@ -311,9 +310,10 @@ impl Desktop {
                 }
                 s.busy = false;
                 match result {
-                    Ok((_, Some((source, page, line)))) => {
+                    Ok((view, Some((source, page, line)))) => {
                         s.file = Some(source);
                         s.page = page;
+                        s.archive = view;
                         s.load_at(false, line, cx);
                     }
                     Ok((view, None)) => {

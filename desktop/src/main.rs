@@ -354,7 +354,11 @@ impl Desktop {
         let Some(source) = self.file.clone() else {
             return;
         };
+        let transcript = self.archive.take();
         self.stop_preview(cx);
+        if !reveal {
+            self.archive = transcript;
+        }
         self.sidebar = !reveal;
         self.status = "Checking version…".into();
         let token = self.cancel.clone();
@@ -963,17 +967,19 @@ impl Render for Desktop {
                 let more = view.multiple_citations();
                 let mut buttons = row()
                     .flex_wrap()
-                    .child(self.button("Previous", ArchivePrev, cx))
-                    .child(self.button("Next", ArchiveNext, cx));
+                    .child(self.button("Previous message", ArchivePrev, cx))
+                    .child(self.button("Next message", ArchiveNext, cx));
                 if more {
                     buttons = buttons.child(self.button("Next citation", NextCitation, cx));
                 }
                 if let Some(label) = selected {
                     buttons = buttons.child(self.button(label, ArchivePage, cx));
                 }
-                side = side
-                    .child(buttons)
-                    .child(div().id("archive").overflow_y_scroll().child(text));
+                let mut message = div().id("archive").overflow_y_scroll().child(text);
+                if self.file.is_some() {
+                    message = message.max_h(px(145.));
+                }
+                side = side.child(buttons).child(message);
             }
             if let Some(p) = &self.preview {
                 side = side
