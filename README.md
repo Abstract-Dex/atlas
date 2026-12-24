@@ -4,7 +4,9 @@
 
 ## Atlas Desktop · Linux prototype
 
-The default build opens a native GPUI window. Select a folder, approve read access and choose a PDF inside it. Search a page for a phrase to see the highlighted line beside the conversation. Tab and Shift+Tab move between actions, Enter selects, Page Up and Page Down scroll history, and Escape closes the menu or sidebar.
+The default build opens a native GPUI window. Create a local account and open Personal. Use Settings to add a workspace, revoke folder access or assign a key from the system keychain. Ctrl+L locks Atlas. Restarting reopens the last workspace after offline login.
+
+Select a folder, approve read access and choose a PDF inside it. Search a page for a phrase to see the highlighted line beside the conversation. Tab and Shift+Tab move between actions, Enter selects, Page Up and Page Down scroll history, and Escape closes the menu or sidebar.
 
 On Ubuntu with Rust stable, a Vulkan driver and a desktop session with an XDG file chooser, run
 
@@ -13,7 +15,7 @@ sudo apt install build-essential pkg-config libxkbcommon-x11-dev libfontconfig-d
 cargo run --locked
 ```
 
-Run `scripts/check-desktop.sh` to inspect dependency isolation, then `cargo test --locked` for the desktop suite. The preview uses Poppler on demand. The prototype reads local files and leaves existing installations and their data in place.
+Run `scripts/check-desktop.sh` to inspect dependency isolation, then `cargo test --locked` for the desktop suite. In a graphical session with an unlocked Secret Service collection, run `cargo test --locked --test keychain -- --ignored` to check key storage. The preview uses Poppler on demand. Local state lives in `$XDG_DATA_HOME/atlas-desktop` (normally `~/.local/share/atlas-desktop`). The prototype reads local files and leaves existing installations and their data in place.
 
 ## Existing service and recovery path
 
