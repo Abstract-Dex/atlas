@@ -386,7 +386,7 @@ impl Desktop {
                 self.request = None;
                 self.classify = !self.classify;
             }
-            Ask => self.prepare_question(),
+            Ask => self.prepare_question(cx),
             Send => self.ask(cx),
             Dismiss => self.request = None,
             Lock => self.lock(cx),
@@ -458,7 +458,7 @@ impl Desktop {
             Submit if self.form != Form::Chat => self.submit_form(cx),
             Submit => {
                 if self.file.is_none() {
-                    self.prepare_question();
+                    self.prepare_question(cx);
                     cx.notify();
                     return;
                 }

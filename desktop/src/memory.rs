@@ -245,13 +245,15 @@ pub fn apply(ws: &Workspace, edit: Edit, time: i64) -> Result<View> {
     if !paused && !private {
         summarize(&tx, &view.thread, time)?;
         let mut statement=tx.prepare("
-            SELECT t.task,COALESCE(n.content,s.extract,'You: '||question||char(10)||'Atlas: '||answer),
+            SELECT t.task,COALESCE(n.content,s.extract,CASE WHEN t.created<=?1
+                THEN 'You: '||substr(question,1,280)||char(10)||'Atlas: '||substr(answer,1,280)
+                ELSE 'You: '||question||char(10)||'Atlas: '||answer END),
                 COALESCE(pinned,0),n.task IS NOT NULL,t.thread,t.covered,t.created
             FROM turns t JOIN permitted a USING(task) LEFT JOIN notes n USING(task) LEFT JOIN segments s USING(task)
             WHERE
               (n.task IS NOT NULL OR (hidden=0 AND (s.task IS NOT NULL OR covered=0)))
             ORDER BY COALESCE(pinned,0) DESC,seq DESC LIMIT 100")?;
-        let mut rows = statement.query([])?;
+        let mut rows = statement.query([time - WEEK])?;
         let mut notes = 0;
         let mut recent = Vec::new();
         let mut size = 0;

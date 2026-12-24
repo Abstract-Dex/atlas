@@ -260,6 +260,16 @@ impl Request {
     }
 
     pub fn run(&self, keys: Keys, cancel: &Cancel) -> Result<Answer> {
+        let view = crate::memory::apply(
+            &self.workspace,
+            crate::memory::Edit::Load,
+            crate::memory::now(),
+        )?;
+        let (context, sources) = view.recall(&self.question);
+        ensure!(
+            self.context == context && self.sources == sources && self.revision == view.revision,
+            "Context changed. Review the question again."
+        );
         self.execute(keys, cancel, send)
     }
 

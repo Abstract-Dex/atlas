@@ -2,7 +2,35 @@ use super::*;
 use gateway::{Keys, Request};
 
 impl Desktop {
-    pub(super) fn prepare_question(&mut self) {
+    pub(super) fn prepare_question(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        self.request = None;
+        self.busy = true;
+        let workspace = session.workspace;
+        let worker = workspace.clone();
+        let job = cx.background_spawn(async move {
+            memory::apply(&worker, memory::Edit::Load, memory::now())
+        });
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |s, cx| {
+                if workspace.check().is_err() {
+                    return;
+                }
+                s.busy = false;
+                match result {
+                    Ok(view) => s.prepare_with(&view),
+                    Err(error) => s.status = error.to_string(),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn prepare_with(&mut self, view: &memory::View) {
         let Some(session) = &self.session else {
             return;
         };
@@ -11,7 +39,7 @@ impl Desktop {
             self.status = "Enter a question of up to 8,192 bytes".into();
             return;
         }
-        let (context, sources) = self.memory.recall(&self.draft);
+        let (context, sources) = view.recall(&self.draft);
         let request = Request {
             task: uuid::Uuid::new_v4().to_string(),
             workspace: session.workspace.clone(),
@@ -20,7 +48,7 @@ impl Desktop {
             question: self.draft.clone(),
             context,
             sources,
-            revision: self.memory.revision,
+            revision: view.revision,
             pin: self.pin,
             classify: self.classify
                 && self.pin.is_none()
