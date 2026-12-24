@@ -3,6 +3,8 @@ mod ask;
 mod files;
 mod gateway;
 mod local;
+mod memory;
+mod recall;
 
 use local::{Change, Installation, PROVIDERS, Session};
 use zeroize::{Zeroize, Zeroizing};
@@ -22,6 +24,19 @@ const PAPER: u32 = 0xf5f7f7;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
+    Memory,
+    NewChat,
+    PrivateChat,
+    PauseMemory,
+    Note,
+    EditNote,
+    NextItem,
+    SourceTurn,
+    PinNote,
+    Forget,
+    Clear,
+    DeleteTurn,
+    Retained,
     Route,
     Jev,
     Ask,
@@ -75,6 +90,9 @@ enum FileAction {
 }
 
 struct Desktop {
+    memory: memory::View,
+    memory_open: bool,
+    memory_index: usize,
     request: Option<gateway::Request>,
     pin: Option<&'static str>,
     classify: bool,
@@ -141,6 +159,9 @@ impl Desktop {
             .detach();
         }
         Self {
+            memory: memory::View::default(),
+            memory_open: false,
+            memory_index: 0,
             request: None,
             pin: None,
             classify: false,
@@ -325,7 +346,7 @@ impl Desktop {
                         }
                         s.status = format!("Page {number}");
                         if !s.query.is_empty() {
-                            s.message("Atlas", format!("Page {number} · {}", preview.caption));
+                            s.message("PDF match", format!("Page {number} · {}", preview.caption));
                         }
                         s.preview = Some(preview);
                     }
@@ -348,6 +369,10 @@ impl Desktop {
         }
         self.selected = None;
         match action {
+            Memory | NewChat | PrivateChat | PauseMemory | Note | EditNote | NextItem
+            | SourceTurn | PinNote | Forget | Clear | DeleteTurn | Retained => {
+                self.memory_action(action, cx)
+            }
             Route => {
                 self.request = None;
                 self.pin = match self.pin {
@@ -361,7 +386,7 @@ impl Desktop {
                 self.request = None;
                 self.classify = !self.classify;
             }
-            Ask => self.prepare_question(),
+            Ask => self.prepare_question(cx),
             Send => self.ask(cx),
             Dismiss => self.request = None,
             Lock => self.lock(cx),
@@ -433,12 +458,12 @@ impl Desktop {
             Submit if self.form != Form::Chat => self.submit_form(cx),
             Submit => {
                 if self.file.is_none() {
-                    self.status = "Choose a PDF first".into();
+                    self.prepare_question(cx);
                     cx.notify();
                     return;
                 }
                 self.query = std::mem::take(&mut self.draft);
-                self.message("You", self.query.clone());
+                self.message("PDF find", self.query.clone());
                 self.load(false, cx);
             }
         }
@@ -602,7 +627,19 @@ impl Render for Desktop {
             let multiple = s.spaces.len() > 1;
             let mut bar = row()
                 .child(div().text_lg().child(name))
-                .child(self.button("Settings", Settings, cx));
+                .flex_wrap()
+                .child(self.button("Settings", Settings, cx))
+                .child(self.button(
+                    if self.memory.private {
+                        "Private"
+                    } else if self.memory.paused {
+                        "Memory paused"
+                    } else {
+                        "Memory"
+                    },
+                    Memory,
+                    cx,
+                ));
             if multiple {
                 bar = bar.child(self.button("Switch workspace", Switch, cx));
             }
@@ -610,7 +647,10 @@ impl Render for Desktop {
             if self.settings {
                 body = body.child(self.settings_view(cx));
             }
-            if self.form == Form::Chat && self.file.is_some() {
+            if self.memory_open && self.form == Form::Chat {
+                body = body.child(self.memory_panel(cx));
+            }
+            if self.form == Form::Chat {
                 let mut routing = row().flex_wrap().child(self.button(
                     self.pin.unwrap_or("Auto · Balanced"),
                     Route,
@@ -623,15 +663,26 @@ impl Render for Desktop {
                         cx,
                     ));
                 }
-                body = body.child(routing.child(self.button("Ask about page", Ask, cx)));
+                body = body.child(routing.child(self.button(
+                    if self.file.is_some() {
+                        "Ask about page"
+                    } else {
+                        "Ask"
+                    },
+                    Ask,
+                    cx,
+                )));
             }
             if let Some(request) = &self.request {
-                let info = format!(
-                    "{} · Send “{}” and page {} of {} to one of {}? {}",
+                let mut info = format!(
+                    "{} · Send “{}”{} to one of {}? {}",
                     request.workspace.name,
                     request.question,
-                    request.page,
-                    request.file.relative.display(),
+                    request
+                        .file
+                        .as_ref()
+                        .map(|f| format!(" and page {} of {}", request.page, f.relative.display()))
+                        .unwrap_or_default(),
                     request.approved_pool().join(", "),
                     if request.classify {
                         "OpenRouter Jev also receives up to 2,000 question characters."
@@ -639,6 +690,10 @@ impl Render for Desktop {
                         ""
                     }
                 );
+                if !request.context.is_empty() {
+                    info.push_str("\nIncluded context:\n");
+                    info.push_str(&request.context);
+                }
                 body = body.child(
                     column()
                         .p_2()
@@ -695,6 +750,8 @@ impl Render for Desktop {
         }
         let value = if self.form != Form::Chat {
             self.form_value()
+        } else if self.draft.is_empty() && self.file.is_none() {
+            "Ask Atlas or write a note".into()
         } else if self.draft.is_empty() {
             "Find a phrase on this page".into()
         } else {
@@ -737,6 +794,7 @@ impl Render for Desktop {
                         match self.form {
                             Form::Key(_) => "Save key",
                             Form::Workspace => "Create workspace",
+                            Form::Chat if self.file.is_none() => "Ask",
                             _ => "Find",
                         },
                         Submit,

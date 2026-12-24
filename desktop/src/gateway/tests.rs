@@ -27,9 +27,12 @@ fn one_key_mixed_pin_fallback_and_caps() -> Result<()> {
     let mut keys = Keys::new();
     let question = |workspace: Workspace| Request {
         workspace,
-        file: source.clone(),
+        file: Some(source.clone()),
         page: 1,
         question: "Compare costs".into(),
+        revision: 0,
+        context: String::new(),
+        sources: vec![],
         task: Uuid::new_v4().to_string(),
         pin: None,
         classify: false,
@@ -74,6 +77,14 @@ fn one_key_mixed_pin_fallback_and_caps() -> Result<()> {
         Ok(reply(model))
     })?;
     assert!(answer.trace.contains("Jev"));
+    let mut chat = question(session.workspace.clone());
+    chat.file = None;
+    chat.context = "Tentative: group by client".into();
+    chat.execute(keys.clone(), &cancel, |model, _, body| {
+        assert!(body.to_string().contains("Tentative"));
+        assert!(!body.to_string().contains("PDF lines"));
+        Ok(reply(model))
+    })?;
     let db = open(&session.workspace)?;
     db.execute("UPDATE usage SET actual=?", [MONTH_CAP])?;
     let blocked =
