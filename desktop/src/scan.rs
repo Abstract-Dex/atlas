@@ -122,10 +122,24 @@ fn pdf_match(source: &Source, text: &Regex, cancel: &Cancel) -> Result<Option<us
         cancel,
     )?;
     let pages = std::str::from_utf8(&bytes)?;
-    let wrapped = Regex::new(r"[^\S\n]*\n\s*")?;
     let mut blank = pages.trim().is_empty();
     for (index, page) in pages.split_terminator('\u{c}').enumerate() {
-        if text.is_match(page) || text.is_match(&wrapped.replace_all(page, " ")) {
+        let mut block = String::new();
+        for line in page.lines().chain(std::iter::once("")) {
+            let line = line.trim();
+            if line.is_empty() {
+                if text.is_match(&block) {
+                    return Ok(Some(index + 1));
+                }
+                block.clear();
+            } else {
+                if !block.is_empty() {
+                    block.push(' ')
+                }
+                block.push_str(line);
+            }
+        }
+        if text.is_match(page) {
             return Ok(Some(index + 1));
         }
         blank |= page.trim().is_empty();

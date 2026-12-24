@@ -112,6 +112,7 @@ fn date_type_path_text_and_document_positions() -> Result<()> {
             .len(),
         1
     );
+    assert!(run("supports it. Figure 1")?.options.is_empty());
     let report = run("eastern plots")?;
     assert_eq!(report.options.len(), 2);
     assert_eq!(report.options[0].2, Some(1));
