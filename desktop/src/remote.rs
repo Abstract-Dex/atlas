@@ -172,8 +172,13 @@ impl Desktop {
                     .await;
                 let _ = this.update(cx, |s, cx| {
                     if token.check().is_ok() && s.remote.is_some() {
-                        s.stop_preview(cx);
-                        s.status = "Preview expired. Reopen to recheck access.".into();
+                        // The transfer finished. Another task can now own the cancellation token.
+                        s.remote = None;
+                        s.text_preview = None;
+                        s.sidebar = false;
+                        if !s.busy {
+                            s.status = "Preview expired. Reopen to recheck access.".into();
+                        }
                         cx.notify();
                     }
                 });
