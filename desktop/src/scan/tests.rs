@@ -100,6 +100,13 @@ fn date_type_path_text_and_document_positions() -> Result<()> {
         .authenticate(true, Zeroizing::new("one account".into()))?
         .change(Change::Folder(Some(root.clone())))?;
     let run = |filter: &str| finish(&mut open(session.workspace.clone(), Some(filter.into()))?);
+    assert_eq!(run("exact region of the document that supports it. Atlas keeps every passage anchored to the page it came from, so an answer")?.options.len(),1);
+    assert_eq!(
+        run("northern sites. Atlas keeps every passage anchored")?
+            .options
+            .len(),
+        1
+    );
     let report = run("eastern plots")?;
     assert_eq!(report.options.len(), 2);
     assert_eq!(report.options[0].2, Some(1));
