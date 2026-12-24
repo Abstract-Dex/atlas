@@ -14,6 +14,8 @@ mod quotes;
 mod recall;
 mod remote;
 mod review;
+mod scan;
+mod scan_ui;
 
 use local::{Change, Installation, PROVIDERS, Session};
 use zeroize::{Zeroize, Zeroizing};
@@ -33,6 +35,13 @@ const PAPER: u32 = 0xf5f7f7;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
+    Browse,
+    NewScan,
+    ResumeScan,
+    PauseScan,
+    NextMatch,
+    OpenMatch,
+    NextGap,
     FindChats,
     NextCitation,
     Archive,
@@ -130,6 +139,7 @@ enum FileAction {
 }
 
 struct Desktop {
+    search: scan_ui::Search,
     archive: Option<archive::Transcript>,
     remote: Option<remote::Document>,
     claim: Option<claims::Plan>,
@@ -213,6 +223,7 @@ impl Desktop {
             memory: memory::View::default(),
             remote: None,
             archive: None,
+            search: scan_ui::Search::default(),
             claim: None,
             claim_index: 0,
             claim_open: false,
@@ -445,6 +456,9 @@ impl Desktop {
         }
         self.selected = None;
         match action {
+            Browse | NewScan | ResumeScan | PauseScan | NextMatch | OpenMatch | NextGap => {
+                self.folder_search(action, cx)
+            }
             FindChats | NextCitation | Archive | ArchiveNext | ArchivePrev | ArchivePage => {
                 self.archive_action(action, cx)
             }
@@ -751,6 +765,12 @@ impl Render for Desktop {
                 }
             }
             if self.form == Form::Chat {
+                if self.folder.is_some() {
+                    bar = bar.child(self.button("Search folder", Browse, cx));
+                    if self.search.open {
+                        body = body.child(self.search_panel(cx));
+                    }
+                }
                 bar = bar.child(self.button("Claims", Claims, cx));
                 if self.claim_open {
                     body = body.child(self.claim_panel(cx));

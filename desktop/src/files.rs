@@ -37,6 +37,16 @@ pub struct Source {
 
 pub(crate) fn open(root: &Path, name: &Path) -> Result<File> {
     let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK;
+    let file = entry(root, name, flags)?;
+    ensure!(file.metadata()?.is_file(), "Select an ordinary file");
+    Ok(file)
+}
+
+pub(crate) fn metadata(root: &Path, name: &Path) -> Result<std::fs::Metadata> {
+    Ok(entry(root, name, OFlags::PATH | OFlags::CLOEXEC)?.metadata()?)
+}
+
+fn entry(root: &Path, name: &Path, flags: OFlags) -> Result<File> {
     ensure!(
         root.is_absolute() && name.is_relative(),
         "Select a file under the authorized folder"
@@ -55,7 +65,6 @@ pub(crate) fn open(root: &Path, name: &Path) -> Result<File> {
         Mode::empty(),
         ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
     )?);
-    ensure!(file.metadata()?.is_file(), "Select an ordinary file");
     Ok(file)
 }
 
@@ -151,6 +160,16 @@ pub struct Line {
 }
 
 pub fn entries(root: &Path, sub: &Path, limit: usize) -> Result<Vec<PathBuf>> {
+    let names = raw_entries(root, sub, limit)?;
+    ensure!(
+        names.iter().all(|name| name.to_str().is_some()),
+        "Invalid UTF-8 filename"
+    );
+    Ok(names)
+}
+
+pub fn raw_entries(root: &Path, sub: &Path, limit: usize) -> Result<Vec<PathBuf>> {
+    use std::os::unix::ffi::OsStrExt;
     let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
     let base = openat2(
         rustix::fs::CWD,
@@ -169,12 +188,12 @@ pub fn entries(root: &Path, sub: &Path, limit: usize) -> Result<Vec<PathBuf>> {
     let mut names = Vec::new();
     for entry in rustix::fs::Dir::new(dir)? {
         let entry = entry?;
-        let name = entry.file_name().to_str()?;
-        if matches!(name, "." | "..") {
+        let name = entry.file_name().to_bytes();
+        if matches!(name, b"." | b"..") {
             continue;
         }
         ensure!(names.len() < limit, "Too many files to verify");
-        names.push(sub.join(name));
+        names.push(sub.join(std::ffi::OsStr::from_bytes(name)));
     }
     names.sort();
     Ok(names)
