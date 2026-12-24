@@ -46,6 +46,13 @@ impl Transcript {
         let query = query.trim();
         ensure!(!query.is_empty(), "Type a search phrase in the draft");
         let mut db = gateway::open(workspace)?;
+        let needle = query.to_lowercase();
+        db.create_scalar_function(
+            "contains_phrase",
+            1,
+            rusqlite::functions::FunctionFlags::SQLITE_UTF8,
+            move |args| Ok(args.get::<String>(0)?.to_lowercase().contains(&needle)),
+        )?;
         let tx = db.transaction()?;
         memory::permitted(&tx)?;
         let revision: i64 = tx
@@ -60,20 +67,20 @@ impl Transcript {
         let mut matches = tx.prepare(
             "SELECT task FROM turns JOIN permitted USING(task)
              WHERE hidden=0 AND task NOT IN (SELECT task FROM notes)
-             AND (instr(lower(question),lower(?1)) OR instr(lower(answer),lower(?1)))
+             AND (contains_phrase(question) OR contains_phrase(answer))
              ORDER BY seq DESC",
         )?;
         let native = matches
-            .query_map([query], |row| row.get::<_, String>(0))?
+            .query_map([], |row| row.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut imported = Vec::new();
         if tx.table_exists(None, "legacy_messages")? {
             imported = tx
                 .prepare(
                     "SELECT position FROM legacy_messages
-                 WHERE instr(lower(content),lower(?)) ORDER BY position",
+                     WHERE contains_phrase(content) ORDER BY position",
                 )?
-                .query_map([query], |row| row.get::<_, i64>(0))?
+                .query_map([], |row| row.get::<_, i64>(0))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
         }
         let count = native.len() + imported.len();

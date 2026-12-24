@@ -27,7 +27,8 @@ fn search_reopens_only_the_selected_version_and_line() -> Result<()> {
     let db = gateway::open(ws)?;
     db.execute("INSERT INTO answers VALUES('one',1,'Terms?', 'Offer [1] [2]', 'route', ?, 'terms.pdf', ?, 1, ?)",
         params![root.to_str(),source.version,r#"[{"line":1},{"line":2}]"#])?;
-    db.execute("INSERT INTO answers(task,created,question,answer,trace) VALUES('two',2,'Offer?','Later','route')",[])?;
+    db.execute("INSERT INTO answers(task,created,question,answer,trace) VALUES('two',2,'Offer?','Later Échéance','route')",[])?;
+    assert!(Transcript::find(ws, "échéance", 0)?.text.contains("Later"));
     assert!(Transcript::find(ws, "offer", 0)?.text.contains("Later"));
     let mut older = Transcript::find(ws, "offer", -1)?;
     assert!(older.multiple_citations());
