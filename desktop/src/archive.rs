@@ -6,6 +6,7 @@ use crate::{gateway, memory};
 use anyhow::{Context as _, Result, ensure};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use std::collections::HashSet;
+use unicase::UniCase;
 
 // Match the legacy harness's comma-separated [n, m] markers. Keep evidence order.
 fn cited(content: &str) -> HashSet<i64> {
@@ -46,12 +47,16 @@ impl Transcript {
         let query = query.trim();
         ensure!(!query.is_empty(), "Type a search phrase in the draft");
         let mut db = gateway::open(workspace)?;
-        let needle = query.to_lowercase();
+        let needle = UniCase::new(query).to_folded_case();
         db.create_scalar_function(
             "contains_phrase",
             1,
             rusqlite::functions::FunctionFlags::SQLITE_UTF8,
-            move |args| Ok(args.get::<String>(0)?.to_lowercase().contains(&needle)),
+            move |args| {
+                Ok(UniCase::new(args.get::<String>(0)?)
+                    .to_folded_case()
+                    .contains(&needle))
+            },
         )?;
         let tx = db.transaction()?;
         memory::permitted(&tx)?;
