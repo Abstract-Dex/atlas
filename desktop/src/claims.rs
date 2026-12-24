@@ -151,7 +151,10 @@ fn scan(ws: &Workspace, book: bool, cancel: &Cancel) -> Result<Plan> {
         total += amount;
     }
     sheet.push_str(&format!("Total,,{total}\n"));
-    let inputs = serde_json::to_vec(&(&ws.id, root, VERSION, &sources, &sheet))?;
+    let mut inputs = serde_json::to_vec(&(&ws.id, root, VERSION, &sources, &sheet))?;
+    if !gaps.is_empty() {
+        inputs.extend(serde_json::to_vec(&gaps)?);
+    }
     let operation = format!("{:x}", Sha256::digest(inputs));
     Ok(Plan {
         workspace: ws.id.clone(),

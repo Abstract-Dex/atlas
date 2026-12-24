@@ -36,6 +36,10 @@ fn refusal_late_invoice_and_recovery() -> Result<()> {
     assert_eq!(prepare(ws, true, &cancel)?.state, "completed");
     assert!(resolve(ws, updated, true, &cancel).is_err());
     assert_eq!(fs::read_dir(&root)?.count(), 3);
+    fs::create_dir(receipts.join("gap"))?;
+    assert_eq!(prepare(ws, true, &cancel)?.state, "paused");
+    fs::remove_dir(receipts.join("gap"))?;
+    assert_eq!(prepare(ws, true, &cancel)?.state, "completed");
     fs::write(receipts.join("a.txt"), "A1 | =no | INR 800")?;
     let blocked = prepare(ws, false, &cancel)?;
     assert_eq!(blocked.state, "paused");
