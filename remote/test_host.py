@@ -15,9 +15,10 @@ class PreviewTest(unittest.TestCase):
         with zipfile.ZipFile(buffer, "w") as doc:
             doc.writestr("word/document.xml", (
                 '<w:document xmlns:w="http://purl.oclc.org/ooxml/wordprocessingml/main">'
-                '<w:p><w:r><w:t>Total</w:t></w:r></w:p></w:document>'
+                '<w:p><w:r><w:t>Total</w:t><w:tab/><w:t>500</w:t>'
+                '<w:br/><w:t>Paid</w:t><w:cr/></w:r></w:p></w:document>'
             ))
-        self.assertEqual(paragraph(buffer.getvalue(), 1), b"Total")
+        self.assertEqual(paragraph(buffer.getvalue(), 1), b"Total\t500\nPaid\n")
 
     def test_preview_copy_and_revoke(self):
         with TemporaryDirectory() as folder:

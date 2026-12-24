@@ -34,7 +34,11 @@ def paragraph(data, number):
     ))
     for index, node in enumerate(doc.iter(word + "p"), 1):
         if index == number:
-            return "".join(n.text or "" for n in node.iter(word + "t")).encode()
+            breaks = {word + "tab": "\t", word + "br": "\n", word + "cr": "\n"}
+            return "".join(
+                (part.text or "") if part.tag == word + "t" else breaks.get(part.tag, "")
+                for part in node.iter()
+            ).encode()
     raise ValueError("Unknown paragraph")
 
 
