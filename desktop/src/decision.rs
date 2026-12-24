@@ -178,6 +178,16 @@ pub fn run(
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     memory::verify(&tx, revision)?;
     ensure!(version(&tx)? == initial, "Decision changed");
+    if initial.is_some() {
+        let encoded: String = tx.query_row("SELECT current FROM decision", [], |r| r.get(0))?;
+        let verified: Snapshot = serde_json::from_str(&encoded)?;
+        for (id, prior) in verified.offers {
+            if current.offers[&id].revision < prior.revision {
+                card.error = Some(format!("Latest verified revision missing for {id}"));
+                return Ok(card);
+            }
+        }
+    }
     let paused: bool = tx.query_row(
         "SELECT COALESCE((SELECT paused FROM decision),0)",
         [],

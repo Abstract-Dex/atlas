@@ -78,6 +78,9 @@ fn fortnight_revision_expiry_and_suppression() -> Result<()> {
     assert!(warning.notice);
     let expired = check(&warning, Command::Check, 18)?;
     assert!(expired.current.unwrap().best().is_none());
+    fs::remove_file(&revised)?;
+    let missing = check(&warning, Command::Check, 18)?;
+    assert!(missing.current.is_none() && missing.error.is_some());
     fs::write(&revised, "unclear")?;
     let incomplete = check(&warning, Command::Check, 19)?;
     assert!(incomplete.current.is_none() && incomplete.error.is_some());
