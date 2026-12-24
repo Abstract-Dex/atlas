@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import re
+import resource
+import stat
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -32,6 +34,22 @@ def paragraph(data, number):
     raise ValueError("Unknown paragraph")
 
 
+def read_original(path):
+    require(path.is_absolute() and ".." not in path.parts)
+    directory = os.open("/", os.O_DIRECTORY)
+    try:
+        for part in path.parts[1:-1]:
+            child = os.open(part, os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+            os.close(directory)
+            directory = child
+        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        with os.fdopen(fd, "rb") as source:
+            require(stat.S_ISREG(os.fstat(fd).st_mode))
+            return source.read(LIMIT + 1)
+    finally:
+        os.close(directory)
+
+
 def serve(manifest, request, output):
     operation, item, position = request.split()
     require(operation in ("preview", "copy") and re.fullmatch("[a-f0-9]{32}", item))
@@ -45,9 +63,7 @@ def serve(manifest, request, output):
 
     entry = grant()
     path = Path(entry["path"])
-    require(path.is_absolute() and path.resolve(strict=True) == path and path.is_file())
-    with path.open("rb") as source:
-        data = source.read(LIMIT + 1)
+    data = read_original(path)
     digest = hashlib.sha256(data).hexdigest()
     require(len(data) <= LIMIT and digest == entry["sha256"])
     kind = path.suffix.lower().lstrip(".")
@@ -75,6 +91,7 @@ def serve(manifest, request, output):
 
 if __name__ == "__main__":
     try:
+        resource.setrlimit(resource.RLIMIT_AS, (512 << 20, 512 << 20))
         serve(Path(sys.argv[1]), os.environ["SSH_ORIGINAL_COMMAND"], sys.stdout.buffer)
     except Exception:
         sys.exit(1)

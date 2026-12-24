@@ -86,10 +86,12 @@ impl Desktop {
             Change::Replace(_, old, _) => Some(old.clone()),
             _ => None,
         };
-        if matches!(
-            change,
-            Change::Assign(..) | Change::Replace(..) | Change::Revoke(_)
-        ) {
+        if self.remote.is_none()
+            && matches!(
+                change,
+                Change::Assign(..) | Change::Replace(..) | Change::Revoke(_)
+            )
+        {
             self.cancel.stop();
             self.cancel = Cancel::default();
             self.sidebar = self.preview.is_some();
