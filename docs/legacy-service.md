@@ -1,0 +1,92 @@
+# Legacy service and recovery
+
+Keep the original installation, volumes and secrets for recovery. Use `cargo build -p atlas --locked` for the service binary. The Compose deployment below also provides the API endpoints used by other applications.
+
+The legacy service runs one Rust binary beside Postgres, SeaweedFS, Qdrant and Meilisearch. OpenRouter supplies the chat models.
+
+```mermaid
+flowchart LR
+  people[People, in the console] --> serve
+  apps[Other apps, with an API key] -->|/v1/chat/completions, /v1/search| serve
+  subgraph binary[The atlas binary]
+    serve[atlas serve: console, API, Harness]
+    worker[atlas worker: ingestion]
+    gateway[Decision Gateway]
+    serve --> gateway
+    worker --> gateway
+  end
+  gateway -->|Jev, then pool models| openrouter[(OpenRouter)]
+  serve -.->|web research, when on| brave[(Brave Search)]
+  serve & worker --> postgres[(Postgres: records, job queue, ledger)]
+  serve & worker --> seaweedfs[(SeaweedFS: originals, figure crops)]
+  serve & worker --> qdrant[(Qdrant: dense + BM25 for answering)]
+  serve & worker --> meili[(Meilisearch: people's search)]
+```
+
+## Screenshots
+
+Every citation opens the original PDF with the cited passage highlighted:
+
+![The viewer, with a cited passage and its table highlighted in the original PDF](images/viewer.png)
+
+The Knowledge tab searches passages and figure captions across a workspace's documents:
+
+![Knowledge search results, with the matching words highlighted in each passage](images/knowledge.png)
+
+The document in these screenshots is a fictional handbook made for the demo.
+
+## Start the legacy service
+
+Run this from the repository root to start the browser console and its data services. For the native app, see the [desktop guide](desktop.md).
+
+```sh
+docker compose up
+```
+
+Open <http://localhost:8080>. Create your user (an install has exactly one), then a workspace with a name and an OpenRouter key. There is no `.env` file and nothing to edit: on first run, `atlas init` generates every secret into a Docker volume.
+
+- **Reach it from other machines:** only `127.0.0.1:8080` is published. In `compose.yaml`, change the `serve` port line to `"8080:8080"`.
+- **Forgot the password:** `docker compose exec serve atlas reset-password` prints the user's name and a new password, and signs out every session.
+
+## What it does
+
+- **Workspaces** keep their own OpenRouter key, model pool, documents, settings and usage.
+- **Ingestion** converts PDFs with docling.rs into passages anchored to page regions. Vision models caption figures. Passages are embedded locally and indexed in Qdrant and Meilisearch.
+- **Cited chat:** an orchestrator delegates to a knowledge agent (and, if enabled, a web research agent). Then a writer answers from the evidence, citing it as `[n]`, with every citation checked.
+- **The Decision Gateway** routes every model call. Jev classifies the task and its difficulty, a routing policy picks a tier of the pool, and each call is recorded in the ledger against a monthly cap.
+- **The console:** Chat with a live trace, Pipeline, Knowledge search with a PDF viewer, Usage, Routing and Settings.
+- **The OpenAI-compatible API:** `/v1/chat/completions` and `/v1/search`, with API keys per workspace.
+
+[How Atlas works](how-it-works.md) covers each of these in detail.
+
+## Repository layout
+
+| Path | What it holds |
+| --- | --- |
+| `src/main.rs` | The `atlas` command: `init`, `serve`, `worker`, `reset-password` |
+| `src/app.rs`, `src/config.rs`, `src/init.rs` | Booting a process, configuration from `ATLAS_*` variables, first-run secrets |
+| `src/web/` | HTTP: console pages, the OpenAI-compatible API, the viewer, Usage and Routing |
+| `src/harness/` | The Harness: orchestrator, knowledge, web research and writer agents, memory and citation checks |
+| `src/gateway/` | The Decision Gateway: Jev routing, metering, fallback and escalation; the only code that calls a model |
+| `src/worker.rs`, `src/jobs.rs`, `src/captioning.rs` | Ingestion: the job queue and the pipeline stages |
+| `src/converter.rs`, `src/embedder.rs` | Local models: PDF conversion (docling.rs) and embeddings (multilingual-e5-small) |
+| `src/db.rs`, `src/storage.rs`, `src/qdrant.rs`, `src/meili.rs` | One adapter per data store |
+| `src/documents.rs`, `src/knowledge.rs`, `src/evidence.rs` | Documents, passages and figures, and searching them |
+| `src/workspaces.rs`, `src/users.rs`, `src/api_keys.rs`, `src/crypto.rs` | Tenancy, sign-in, API keys and stored secrets |
+| `src/openrouter.rs`, `src/catalog.rs`, `src/pool.rs`, `src/routing.rs`, `src/routing_policies.toml` | OpenRouter's catalog, each workspace's pool and tiers, routing policies |
+| `src/ledger.rs`, `src/monthly_cap.rs`, `src/usage.rs` | The ledger, spend against the cap, and the dashboards' figures |
+| `src/conversations.rs`, `src/trace.rs` | Conversations, messages and each turn's trace |
+| `migrations/` | Postgres schema, applied by `atlas serve` on boot |
+| `templates/`, `styles/`, `assets/` | Askama templates, Tailwind source, and static JS (PDF.js and Chart.js, vendored) |
+| `tests/it/`, `tests/fixtures/` | Integration tests, one module per feature, against real services with OpenRouter stubbed; the sample PDF and catalog they use |
+| `scripts/fetch-models.sh` | Downloads the local models, pinned by SHA-256 |
+| `Dockerfile`, `compose.yaml` | The image (models baked in) and the whole install |
+| `docs/` | [How Atlas works](how-it-works.md), [development](development.md) and the [ADRs](adr/) |
+| `GLOSSARY.md` | The domain terms, used exactly in code and UI |
+
+## Learn more
+
+- [How Atlas works](how-it-works.md): each feature in detail.
+- [Development](development.md): running from source, configuration and tests.
+- [GLOSSARY.md](../GLOSSARY.md): the domain terms.
+- [docs/adr/](adr/): the architectural decisions.
