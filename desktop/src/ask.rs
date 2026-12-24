@@ -80,8 +80,8 @@ impl Desktop {
                         let question = std::mem::take(&mut s.draft);
                         s.message("You", question);
                         s.message(&reply.trace, reply.text);
-                        s.query = reply.highlight;
-                        s.load(false, cx);
+                        s.query.clear();
+                        s.load_at(false, reply.highlight, cx);
                     }
                     Err(error) => s.status = error.to_string(),
                 }

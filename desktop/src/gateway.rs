@@ -61,7 +61,7 @@ const POOL: [Model; 3] = [
 
 pub struct Answer {
     pub text: String,
-    pub highlight: String,
+    pub highlight: Option<usize>,
     pub trace: String,
 }
 
@@ -351,10 +351,7 @@ impl Request {
             .iter()
             .map(|i| json!({"line":i+1,"bounds":page.lines[*i].bounds}))
             .collect();
-        let highlight = indices
-            .first()
-            .map(|i| page.lines[*i].text.clone())
-            .unwrap_or_default();
+        let highlight = indices.first().copied();
         let text = if indices.is_empty() {
             format!("No cited evidence · {text}")
         } else {

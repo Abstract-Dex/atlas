@@ -264,6 +264,9 @@ impl Desktop {
     }
 
     fn load(&mut self, reveal: bool, cx: &mut Context<Self>) {
+        self.load_at(reveal, None, cx);
+    }
+    fn load_at(&mut self, reveal: bool, cited: Option<usize>, cx: &mut Context<Self>) {
         let Some(source) = self.file.clone() else {
             return;
         };
@@ -288,7 +291,7 @@ impl Desktop {
                     .checked(std::io::sink(), &worker)
                     .map(FileAction::Reveal);
             }
-            let page = files::page(&source, number, &query, &worker)?;
+            let page = files::page_at(&source, number, &query, cited, &worker)?;
             let caption = if let Some(i) = page.highlighted {
                 page.lines[i].text.clone()
             } else if query.is_empty() {

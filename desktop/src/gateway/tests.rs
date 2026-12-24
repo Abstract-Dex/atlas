@@ -45,7 +45,7 @@ fn one_key_mixed_pin_fallback_and_caps() -> Result<()> {
                 Ok(reply(model))
             })?;
         assert!(answer.text.contains("[1]"));
-        assert!(!answer.highlight.is_empty());
+        assert_eq!(answer.highlight, Some(0));
     }
     let mut mixed = question(session.workspace.clone());
     mixed.classify = true;
