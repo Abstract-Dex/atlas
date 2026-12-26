@@ -9,7 +9,7 @@ use std::fs;
 
 #[test]
 fn verified_import_retry_restart_and_cited_page() -> Result<()> {
-    let temp = tempfile::tempdir()?;
+    let temp = crate::test_dir()?;
     let bucket = temp.path().join("bucket");
     let dest = temp.path().join("backup");
     let workspace = Uuid::new_v4().to_string();

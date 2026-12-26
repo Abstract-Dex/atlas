@@ -12,7 +12,7 @@ use zeroize::Zeroizing;
 
 #[test]
 fn search_reopens_only_the_selected_version_and_line() -> Result<()> {
-    let dir = tempfile::tempdir()?;
+    let dir = crate::test_dir()?;
     let install = Installation::at(dir.path().join("app"))?.0;
     let session = install.authenticate(true, Zeroizing::new("sample password".into()))?;
     let root = dir.path().join("quotes");

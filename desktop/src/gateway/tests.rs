@@ -5,7 +5,7 @@ use uuid::Uuid;
 #[test]
 fn text_and_docx_citations_reopen_and_recheck_version() -> Result<()> {
     use crate::{archive::Transcript, document};
-    let dir = tempfile::tempdir()?;
+    let dir = crate::test_dir()?;
     let root = dir.path().join("docs");
     std::fs::create_dir(&root)?;
     let install = Installation::at(dir.path().join("app"))?.0;
@@ -76,7 +76,7 @@ fn reply(model: Model) -> Value {
 #[test]
 fn one_key_mixed_pin_fallback_and_caps() -> Result<()> {
     assert!(citations("No answer on the page.", &[])?.is_empty());
-    let dir = tempfile::tempdir()?;
+    let dir = crate::test_dir()?;
     let docs = dir.path().join("papers");
     std::fs::create_dir(&docs)?;
     let pdf = docs.join("paper.pdf");
@@ -168,7 +168,7 @@ fn one_key_mixed_pin_fallback_and_caps() -> Result<()> {
 
 #[test]
 fn concurrent_reservations_cannot_spend_the_last_slot_twice() -> Result<()> {
-    let dir = tempfile::tempdir()?;
+    let dir = crate::test_dir()?;
     let app = Installation::at(dir.path().join("install"))?.0;
     let session = app.authenticate(true, Zeroizing::new("test password".into()))?;
     let mut db = open(&session.workspace)?;

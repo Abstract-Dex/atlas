@@ -22,7 +22,7 @@ fn finish(job: &mut Scan) -> Result<Report> {
 
 #[test]
 fn resume_after_unlock_and_clear_when_permission_changes() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
+    let tmp = crate::test_dir()?;
     let root = tmp.path().join("quotes");
     let sub = root.join("projects");
     fs::create_dir_all(&sub)?;
@@ -32,11 +32,17 @@ fn resume_after_unlock_and_clear_when_permission_changes() -> Result<()> {
     let private = tmp.path().join("other.txt");
     fs::write(&private, "Budget ₹100")?;
     symlink(&private, root.join("outside.txt"))?;
-    use std::os::unix::ffi::OsStrExt;
-    fs::write(
-        root.join(std::ffi::OsStr::from_bytes(b"\xff.txt")),
-        "Budget",
-    )?;
+    // APFS rejects filenames that aren't UTF-8.
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        fs::write(
+            root.join(std::ffi::OsStr::from_bytes(b"\xff.txt")),
+            "Budget",
+        )?;
+    }
+    #[cfg(target_os = "macos")]
+    fs::write(root.join("other.bin"), "Budget")?;
     fs::write(root.join("photo.png"), "Budget")?;
     fs::write(root.join("bad.txt"), [255])?;
     let login = |create| {
@@ -92,7 +98,7 @@ fn resume_after_unlock_and_clear_when_permission_changes() -> Result<()> {
 
 #[test]
 fn date_type_path_text_and_document_positions() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
+    let tmp = crate::test_dir()?;
     let root = tmp.path().join("docs");
     fs::create_dir(&root)?;
     let doc = crate::document::sample(
@@ -145,7 +151,7 @@ fn receipt_search_can_treat_pipes_as_text() -> Result<()> {
 
 #[test]
 fn playbook_review_rejects_stale_or_broader_runs_and_reopens_after_restart() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
+    let tmp = crate::test_dir()?;
     let root = tmp.path().join("project");
     fs::create_dir(&root)?;
     fs::write(root.join("one.txt"), "New phrase")?;

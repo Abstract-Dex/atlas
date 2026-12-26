@@ -1,6 +1,6 @@
 # Testing Atlas
 
-Use a Linux desktop with a working Vulkan driver and file chooser. Follow the [build instructions](desktop.md#build-from-source) first. These steps use disposable files and a separate local account. Keep the same shell open to reuse the test directory.
+Use an Apple Silicon Mac or a Linux desktop with Vulkan and a file chooser. Follow the [build instructions](desktop.md#build-from-source) first. These steps use disposable files and a separate local account. Keep the same shell open to reuse the test directory.
 
 ## Make a sample workspace
 
@@ -8,6 +8,7 @@ Run from the repository root in Bash.
 
 ```sh
 demo=$(mktemp -d)
+demo=$(cd "$demo" && pwd -P)
 mkdir "$demo/files" "$demo/files/receipts" "$demo/files/revisions"
 cp tests/fixtures/sample.pdf "$demo/files/"
 echo 'Per receipt: INR 5000' > "$demo/files/policy.txt"
@@ -17,7 +18,7 @@ echo "$demo/files"
 XDG_DATA_HOME="$demo/data" cargo run --locked
 ```
 
-Create a local account with at least eight password characters. In **Personal**, click **Choose folder**, select the printed folder and click **Allow read**.
+Create a local account with at least eight password characters. In **Personal**, click **Choose folder**, select the printed folder and click **Allow read**. In the Mac file chooser press **Shift+Command+G** to paste the path.
 
 ## Offline checks
 
@@ -27,7 +28,7 @@ Create a local account with at least eight password characters. In **Personal**,
 | Replace the message with `INR`. Choose **Search folder → New scan**. | Three text files match. Use **Open match** to inspect one. |
 | Choose **Save as playbook → Confirm permissions**. Choose **View playbook**, enter `Studio` and select **Run with draft**. | The saved search now finds only `receipts/b.txt`. |
 | Choose **Claims → Prepare or resume claim** and then **Refuse**. | The preview totals ₹1,400. Refusing leaves the folder without a CSV. |
-| Prepare the claim again and choose **Approve CSV creation**. Repeat preparation. | One CSV contains both invoices and the total. Use a Linux filesystem supporting unnamed temporary files. |
+| Prepare the claim again and choose **Approve CSV creation**. Repeat preparation. | One CSV contains both invoices and the total. Use the Mac's internal APFS volume or a Linux filesystem supporting unnamed temporary files. |
 | Create a workspace under **Settings → New workspace**. Then choose **Switch workspace**. | The new workspace starts without the folder. Personal retains its permission. |
 | Press **Ctrl+L**, unlock, close the app and rerun the last command above. | Your password unlocks the last workspace. **Search folder → Resume saved** restores the latest scan. |
 | In Personal, select **Settings → Revoke folder** and then grant it again. | The previous search and its saved playbook are gone. |

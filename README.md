@@ -1,12 +1,12 @@
 # Atlas [![CI](https://github.com/Abstract-Dex/atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/Abstract-Dex/atlas/actions/workflows/ci.yml)
 
-Atlas is a **Linux desktop prototype** for searching your files, checking answers against original documents and tracking changes to quotes. Search PDFs, TXT and DOCX files offline. Add a provider key when you want AI answers.
+Atlas is a **desktop prototype for Linux and Apple Silicon Macs**. Search PDFs, TXT and DOCX files offline, check answers against original documents and track changes to quotes. Add a provider key when you want AI answers.
 
 ![Atlas benchmark showing a search for eastern plots beside the highlighted passage in the sample PDF](docs/images/desktop-pdf.png)
 
 ## Try it offline
 
-With Rust stable and the [Linux prerequisites](docs/desktop.md#build-from-source) installed, run `cargo run --locked` from the repository root. The native app runs without Docker or a server.
+Open [Atlas on your Mac](docs/desktop.md#apple-silicon-macs) or install the [build prerequisites](docs/desktop.md#build-from-source) and run `cargo run --locked` from the repository root.
 
 <img align="right" width="255" src="docs/images/desktop-account.png" alt="Create a local account with a password of at least eight characters">
 

@@ -64,7 +64,14 @@ impl Installation {
         let base = env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
-            .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+            .or_else(|| {
+                let home = PathBuf::from(env::var_os("HOME")?);
+                Some(home.join(if cfg!(target_os = "macos") {
+                    "Library/Application Support"
+                } else {
+                    ".local/share"
+                }))
+            })
             .context("Missing local data directory")?;
         Self::at(base.join("atlas-desktop"))
     }
@@ -320,7 +327,7 @@ mod tests {
     use super::*;
     #[test]
     fn offline_login_switch_revoke_lock_and_restart() -> Result<()> {
-        let dir = tempfile::tempdir()?;
+        let dir = crate::test_dir()?;
         let docs = dir.path().join("docs");
         private_directory(&docs)?;
         let open = || Installation::at(dir.path().join("app"));

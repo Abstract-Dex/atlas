@@ -642,7 +642,7 @@ impl Desktop {
             "backspace" => {
                 self.draft.pop();
             }
-            "v" if key.modifiers.control => {
+            "v" if key.modifiers.secondary() => {
                 if let Some(value) = cx.read_from_clipboard().and_then(|c| c.text()) {
                     self.draft.extend(value.chars().take(8192));
                 }
@@ -1038,6 +1038,12 @@ impl Render for Desktop {
         }
         root
     }
+}
+
+#[cfg(test)]
+fn test_dir() -> std::io::Result<tempfile::TempDir> {
+    // macOS normally puts TMPDIR under /var, a symlink to /private/var.
+    tempfile::tempdir_in(std::env::temp_dir().canonicalize()?)
 }
 
 fn main() {
