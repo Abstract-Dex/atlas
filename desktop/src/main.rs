@@ -642,7 +642,7 @@ impl Desktop {
             "backspace" => {
                 self.draft.pop();
             }
-            "v" if key.modifiers.control => {
+            "v" if key.modifiers.secondary() => {
                 if let Some(value) = cx.read_from_clipboard().and_then(|c| c.text()) {
                     self.draft.extend(value.chars().take(8192));
                 }
