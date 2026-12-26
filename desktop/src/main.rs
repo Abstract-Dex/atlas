@@ -1040,6 +1040,12 @@ impl Render for Desktop {
     }
 }
 
+#[cfg(test)]
+fn test_dir() -> std::io::Result<tempfile::TempDir> {
+    // macOS normally puts TMPDIR under /var, a symlink to /private/var.
+    tempfile::tempdir_in(std::env::temp_dir().canonicalize()?)
+}
+
 fn main() {
     let arguments: Vec<_> = std::env::args().skip(1).collect();
     if arguments

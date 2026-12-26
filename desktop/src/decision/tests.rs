@@ -11,7 +11,7 @@ fn quote(who: &str, rev: u32, base: u64, install: &str, expiry: &str) -> String 
 
 #[test]
 fn fortnight_revision_expiry_and_suppression() -> Result<()> {
-    let dir = tempfile::tempdir()?;
+    let dir = crate::test_dir()?;
     let app = Installation::at(dir.path().join("app"))?.0;
     let root = dir.path().join("offers");
     let revisions = root.join("revisions");

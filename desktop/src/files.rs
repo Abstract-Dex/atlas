@@ -1,7 +1,9 @@
 //! One immutable input per operation. Neither Poppler nor the renderer opens a
 //! model-supplied path. Only the selected page crosses the helper boundary.
 use anyhow::{Context, Result, bail, ensure};
-use rustix::fs::{Mode, OFlags, ResolveFlags, openat2};
+use rustix::fs::{Mode, OFlags};
+#[cfg(target_os = "linux")]
+use rustix::fs::{ResolveFlags, openat2};
 use sha2::{Digest, Sha256};
 use std::{
     fs::File,
@@ -43,29 +45,50 @@ pub(crate) fn open(root: &Path, name: &Path) -> Result<File> {
 }
 
 pub(crate) fn metadata(root: &Path, name: &Path) -> Result<std::fs::Metadata> {
-    Ok(entry(root, name, OFlags::PATH | OFlags::CLOEXEC)?.metadata()?)
+    #[cfg(target_os = "linux")]
+    let flags = OFlags::PATH;
+    #[cfg(target_os = "macos")]
+    let flags = OFlags::RDONLY | OFlags::NONBLOCK;
+    Ok(entry(root, name, flags | OFlags::CLOEXEC)?.metadata()?)
 }
 
-fn entry(root: &Path, name: &Path, flags: OFlags) -> Result<File> {
-    ensure!(
-        root.is_absolute() && name.is_relative(),
-        "Select a file under the authorized folder"
-    );
+fn directory(root: &Path, flags: OFlags) -> Result<File> {
+    ensure!(root.is_absolute(), "Choose an absolute folder path");
+    let flags = flags | OFlags::DIRECTORY;
+    #[cfg(target_os = "linux")]
     let dir = openat2(
         rustix::fs::CWD,
         root,
-        flags | OFlags::DIRECTORY,
+        flags,
         Mode::empty(),
         ResolveFlags::NO_SYMLINKS,
     )?;
-    let file = File::from(openat2(
+    #[cfg(target_os = "macos")]
+    let dir = rustix::fs::open(root, flags | OFlags::NOFOLLOW_ANY, Mode::empty())?;
+    Ok(dir.into())
+}
+
+fn entry(root: &Path, name: &Path, flags: OFlags) -> Result<File> {
+    // Darwin's O_NOFOLLOW_ANY blocks links at every level, but permits "..".
+    ensure!(
+        name.is_relative()
+            && !name
+                .components()
+                .any(|part| part == std::path::Component::ParentDir),
+        "Select a file under the authorized folder"
+    );
+    let dir = directory(root, flags)?;
+    #[cfg(target_os = "linux")]
+    let file = openat2(
         dir,
         name,
         flags,
         Mode::empty(),
         ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
-    )?);
-    Ok(file)
+    )?;
+    #[cfg(target_os = "macos")]
+    let file = rustix::fs::openat(dir, name, flags | OFlags::NOFOLLOW_ANY, Mode::empty())?;
+    Ok(file.into())
 }
 
 fn copy(root: &Path, name: &Path, mut out: impl Write, cancel: &Cancel) -> Result<[u8; 32]> {
@@ -117,20 +140,13 @@ pub fn save_new(
     bytes: &[u8],
     authorize: impl Fn() -> Result<()>,
 ) -> Result<()> {
-    use rustix::fs::{AtFlags, linkat};
-    use std::os::fd::AsRawFd;
     ensure!(
         Path::new(name).file_name().is_some_and(|n| n == name),
         "Choose a single file name"
     );
     authorize()?;
-    let dir = File::from(openat2(
-        rustix::fs::CWD,
-        root,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
-        Mode::empty(),
-        ResolveFlags::NO_SYMLINKS,
-    )?);
+    let dir = directory(root, OFlags::RDONLY | OFlags::CLOEXEC)?;
+    #[cfg(target_os = "linux")]
     let mut out = File::from(openat2(
         &dir,
         ".",
@@ -138,18 +154,24 @@ pub fn save_new(
         Mode::from_bits_truncate(0o600),
         ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
     )?);
+    #[cfg(target_os = "macos")]
+    let mut out = tempfile::tempfile()?;
     out.write_all(bytes)?;
     out.sync_all()?;
     authorize()?;
-    // Publish the inode we wrote directly, without a replaceable staging name.
-    linkat(
+    // Publish from the open descriptor, never a replaceable staging name.
+    #[cfg(target_os = "linux")]
+    rustix::fs::linkat(
         rustix::fs::CWD,
-        format!("/proc/self/fd/{}", out.as_raw_fd()),
+        format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(&out)),
         &dir,
         name,
-        AtFlags::SYMLINK_FOLLOW,
+        rustix::fs::AtFlags::SYMLINK_FOLLOW,
     )
     .context("Cannot create output. Check for an existing file.")?;
+    #[cfg(target_os = "macos")]
+    rustix::fs::fclonefileat(&out, &dir, name, rustix::fs::CloneFlags::empty())
+        .context("Choose a new filename on the same APFS volume as the temporary directory")?;
     dir.sync_all()?;
     Ok(())
 }
@@ -171,20 +193,7 @@ pub fn entries(root: &Path, sub: &Path, limit: usize) -> Result<Vec<PathBuf>> {
 pub fn raw_entries(root: &Path, sub: &Path, limit: usize) -> Result<Vec<PathBuf>> {
     use std::os::unix::ffi::OsStrExt;
     let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
-    let base = openat2(
-        rustix::fs::CWD,
-        root,
-        flags,
-        Mode::empty(),
-        ResolveFlags::NO_SYMLINKS,
-    )?;
-    let dir = openat2(
-        base,
-        sub,
-        flags,
-        Mode::empty(),
-        ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
-    )?;
+    let dir = entry(root, sub, flags)?;
     let mut names = Vec::new();
     for entry in rustix::fs::Dir::new(dir)? {
         let entry = entry?;
@@ -231,7 +240,11 @@ pub(crate) fn helper(cmd: &mut Command, cancel: &Cancel) -> Result<Vec<u8>> {
         .stdout(output.try_clone()?)
         .stderr(Stdio::null())
         .spawn()
-        .context("Install poppler-utils for PDF support")?;
+        .context(if cfg!(target_os = "macos") {
+            "For PDF support, install Poppler with brew install poppler"
+        } else {
+            "Install poppler-utils for PDF support"
+        })?;
     loop {
         if cancel.check().is_err()
             || start.elapsed() > Duration::from_secs(20)
@@ -252,6 +265,18 @@ pub(crate) fn helper(cmd: &mut Command, cancel: &Cancel) -> Result<Vec<u8>> {
     output.take(16 * 1024 * 1024 + 1).read_to_end(&mut data)?;
     ensure!(data.len() <= 16 * 1024 * 1024, "PDF page too complex");
     Ok(data)
+}
+
+pub(crate) fn poppler(tool: &str) -> Command {
+    // Finder launches apps without Homebrew's bin directory on PATH.
+    #[cfg(target_os = "macos")]
+    {
+        let binary = Path::new("/opt/homebrew/bin").join(tool);
+        if binary.is_file() {
+            return Command::new(binary);
+        }
+    }
+    Command::new(tool)
 }
 
 fn layout(bytes: &[u8], rotated: bool) -> Result<Vec<Line>> {
@@ -312,7 +337,7 @@ pub fn page_at(
     source.checked(snapshot.as_file(), cancel)?;
     let n = number.to_string();
     let info = helper(
-        Command::new("pdfinfo")
+        poppler("pdfinfo")
             .args(["-f", &n, "-l", &n])
             .arg(snapshot.path()),
         cancel,
@@ -333,7 +358,7 @@ pub fn page_at(
         .context("Missing page rotation")?
         .parse::<i32>()?;
     let text = helper(
-        Command::new("pdftotext")
+        poppler("pdftotext")
             .args(["-bbox-layout", "-f", &n, "-l", &n])
             .arg(snapshot.path())
             .arg("-"),
@@ -341,7 +366,7 @@ pub fn page_at(
     )?;
     let lines = layout(&text, angle.rem_euclid(180) == 90)?;
     let png = helper(
-        Command::new("pdftocairo")
+        poppler("pdftocairo")
             .args([
                 "-png",
                 "-singlefile",
@@ -399,7 +424,7 @@ mod tests {
     }
     #[test]
     fn reject_escape_replacement_and_cancellation() -> Result<()> {
-        let dir = tempfile::tempdir()?;
+        let dir = crate::test_dir()?;
         let path = dir.path().join("original");
         std::fs::write(&path, b"a")?;
         let cancel = Cancel::default();
@@ -415,8 +440,42 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn intermediate_links_and_parent_traversal_are_rejected() -> Result<()> {
+        let temp = crate::test_dir()?;
+        let root = temp.path().join("approved");
+        std::fs::create_dir(&root)?;
+        std::fs::write(temp.path().join("private.txt"), b"private")?;
+        std::os::unix::fs::symlink(temp.path(), root.join("link"))?;
+        for outside in ["../private.txt", "link/private.txt"] {
+            assert!(open(&root, Path::new(outside)).is_err());
+            assert!(metadata(&root, Path::new(outside)).is_err());
+        }
+        assert!(raw_entries(&root, Path::new("link"), 16).is_err());
+        assert!(save_new(&root.join("link"), "export", b"data", || Ok(())).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn exports_require_final_approval_and_never_replace() -> Result<()> {
+        let temp = crate::test_dir()?;
+        let root = temp.path();
+        let cancel = Cancel::default();
+        let revoked = save_new(root, "copy", b"secret", || {
+            cancel.check()?;
+            cancel.stop();
+            Ok(())
+        });
+        assert!(revoked.is_err());
+        assert!(!root.join("copy").exists());
+        save_new(root, "copy", b"first", || Ok(()))?;
+        assert!(save_new(root, "copy", b"second", || Ok(())).is_err());
+        assert_eq!(std::fs::read(root.join("copy"))?, b"first");
+        Ok(())
+    }
+
+    #[test]
     fn sample_pdf_has_highlight_at_actual_text() -> Result<()> {
-        let dir = tempfile::tempdir()?;
+        let dir = crate::test_dir()?;
         let path = dir.path().join("sample.pdf");
         std::fs::write(&path, include_bytes!("../../tests/fixtures/sample.pdf"))?;
         let cancel = Cancel::default();

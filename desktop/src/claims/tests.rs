@@ -5,7 +5,7 @@ use zeroize::Zeroizing;
 
 #[test]
 fn refusal_late_invoice_and_recovery() -> Result<()> {
-    let dir = tempfile::tempdir()?;
+    let dir = crate::test_dir()?;
     let root = dir.path().join("claim");
     let receipts = root.join("receipts");
     fs::create_dir_all(&receipts)?;

@@ -2,7 +2,17 @@
 
 The default build opens a native GPUI window. Create a local account and open Personal. Use Settings to add a workspace, revoke folder access or assign a key from the system keychain. Ctrl+L locks Atlas. Restarting reopens the last workspace after offline login.
 
+## Apple Silicon Macs
+
+Unzip the Mac package, move **Atlas** to Applications and open it. This development build uses an ad hoc signature and lacks Apple notarization. If macOS blocks the first launch, check the published SHA-256 digest and use Apple's [instructions for opening a trusted app](https://support.apple.com/en-us/102445).
+
+Create a local password and choose **Personal → Choose folder → Allow read** for a test folder. Open a TXT or DOCX file to read it locally. PDF support needs [Homebrew](https://brew.sh/) Poppler. Run `brew install poppler` in Terminal. Finder launches discover the tools in `/opt/homebrew/bin`.
+
+Atlas uses Metal and stores local data in `~/Library/Application Support/atlas-desktop` by default. Use the internal APFS drive for claims and remote copies. Atlas creates these files by cloning a temporary file on the same volume and refuses to overwrite existing files.
+
 ## Build from source
+
+On Apple Silicon, install the Xcode Command Line Tools (`xcode-select --install`), Rust stable and Homebrew Poppler. From the repository root, use `cargo run --locked` to start Atlas or `scripts/package-macos.sh Atlas-macOS-arm64.zip` to create the app bundle.
 
 On Ubuntu with Rust stable, a Vulkan driver and a desktop session with an XDG file chooser, run these commands from the repository root.
 
@@ -11,7 +21,7 @@ sudo apt install build-essential pkg-config libxkbcommon-x11-dev libfontconfig-d
 cargo run --locked
 ```
 
-Run `scripts/check-desktop.sh` to inspect dependency isolation, then `cargo test --locked` for the desktop suite. In a graphical session with an unlocked Secret Service collection, run `cargo test --locked --test keychain -- --ignored` to check key storage. The preview uses Poppler on demand. Local state lives in `$XDG_DATA_HOME/atlas-desktop` (normally `~/.local/share/atlas-desktop`). The prototype reads local files and leaves existing installations and their data in place.
+Run `scripts/check-desktop.sh` to inspect dependency isolation, then `cargo test --locked` for the desktop suite. In a Linux graphical session with an unlocked Secret Service collection, run `cargo test --locked --test keychain -- --ignored` to check key storage. Local state lives in `$XDG_DATA_HOME/atlas-desktop` when set. The Linux default is `~/.local/share/atlas-desktop`.
 
 ## Linux package
 

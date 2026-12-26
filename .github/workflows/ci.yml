@@ -21,6 +21,21 @@ jobs:
       - run: cargo test --locked
       - run: cargo build --locked
 
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: desktop-macos
+      - run: brew install poppler
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: scripts/package-macos.sh Atlas-macOS-arm64.zip
+
   test:
     runs-on: ubuntu-latest
     steps:

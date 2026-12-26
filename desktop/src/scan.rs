@@ -11,7 +11,6 @@ use regex::{Regex, RegexBuilder};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::{
     path::{Path, PathBuf},
-    process::Command,
     time::{Duration, Instant},
 };
 
@@ -127,7 +126,7 @@ fn pdf_match(source: &Source, text: &Regex, cancel: &Cancel) -> Result<Option<us
     let snapshot = tempfile::NamedTempFile::new()?;
     source.checked(snapshot.as_file(), cancel)?;
     let bytes = files::helper(
-        Command::new("pdftotext").arg(snapshot.path()).arg("-"),
+        files::poppler("pdftotext").arg(snapshot.path()).arg("-"),
         cancel,
     )?;
     let pages = std::str::from_utf8(&bytes)?;
