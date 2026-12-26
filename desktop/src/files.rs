@@ -170,7 +170,7 @@ pub fn save_new(
     )
     .context("Cannot create output. Check for an existing file.")?;
     #[cfg(target_os = "macos")]
-    rustix::fs::fclonefileat(&out, &dir, name, rustix::fs::CloneFlags::empty())
+    rustix::fs::fclonefileat(&out, &dir, name, rustix::fs::CloneFlags::NOFOLLOW)
         .context("Choose a new filename on the same APFS volume as the temporary directory")?;
     dir.sync_all()?;
     Ok(())
@@ -452,6 +452,20 @@ mod tests {
         }
         assert!(raw_entries(&root, Path::new("link"), 16).is_err());
         assert!(save_new(&root.join("link"), "export", b"data", || Ok(())).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn export_rejects_dangling_destination_symlink() -> Result<()> {
+        let temp = crate::test_dir()?;
+        let root = temp.path().join("approved");
+        std::fs::create_dir(&root)?;
+        let outside = temp.path().join("outside.csv");
+        let output = root.join("claim.csv");
+        std::os::unix::fs::symlink(&outside, &output)?;
+        assert!(save_new(&root, "claim.csv", b"data", || Ok(())).is_err());
+        assert!(!outside.exists());
+        assert_eq!(std::fs::read_link(output)?, outside);
         Ok(())
     }
 
